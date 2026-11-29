@@ -709,7 +709,8 @@ function AppInner() {
 
   const cycleExpenses = pdata.expenses.filter((e) => e.date.slice(0, 7) === curKey && !e.isReceivable);
   // 정기결제 "카드반영"은 하루 몫에서 이미 뺀 고정지출이라 오늘 쓴 돈이 아니다 — 누르는 날이 "오늘"을 부풀리지 않게(2026-10-02 점검)
-  const todaySpent = cycleExpenses.filter((e) => e.date === todayISO() && !e.isCardAdjustment).reduce((s, e) => s + netAmount(e), 0);
+  // 하이패스·대중교통 '그 달 한 줄'(linkedMonthly·linkedTransitMonth)은 한 달 치를 말일에 적은 것이라 오늘 쓴 돈이 아니다(2026-11-30)
+  const todaySpent = cycleExpenses.filter((e) => e.date === todayISO() && !e.isCardAdjustment && !e.linkedMonthly && !e.linkedTransitMonth).reduce((s, e) => s + netAmount(e), 0);
   const normalSpent = cycleExpenses.filter((e) => (e.paymentMethod || "cash") !== "card").reduce((s, e) => s + netAmount(e), 0);
   // isCardAdjustment 항목(정기결제 "카드반영")은 제외 — fixedSumAll이 이 금액을 매달
   // 이미 반영 여부와 무관하게 미리 포함하고 있어서, 여기서도 더하면 이중 계산됨.
@@ -1000,7 +1001,12 @@ function AppInner() {
   const cashCardUnknown = cardTotals.filter((c) => !payAccountOf(c) && cardDueOf(c) > 0).map((c) => ({ name: c.name, amount: cardDueOf(c) }));
   const cashIncoming = payPending + incomePendingSum;
   const daysLeft = Math.max(1, cycleLen - dayIntoCycle + 1);
-  const perDay = Math.floor(Math.max(0, canSpend) / daysLeft);
+  /*
+    하루 몫 = **오늘 아침 기준**(오늘 쓴 돈을 되돌려 놓고 나눈 값). canSpend엔 오늘 쓴 돈이 이미 빠져 있어서,
+    예전처럼 canSpend ÷ 남은 날로 하루 몫을 내고 홈 막대가 거기서 오늘 쓴 돈을 또 빼면 두 번 빠졌다
+    (2026-11-30 말일: 더 써도 되는 돈 331,605 인데 '남은 하루 몫 260,265'). 이제 남은 하루 몫 = 하루 몫 − 오늘 = canSpend ÷ 남은 날(말일엔 canSpend 그대로).
+  */
+  const perDay = Math.floor(Math.max(0, canSpend + todaySpent) / daysLeft);
   const bankKnown = accountBalance !== 0 || accountTotals.some((a) => a.bankSync);
   /*
     **크기별 위젯(껍데기 1.8)이 보여 줄 식과 상태** — 홈 맨 위(Hero)·'한눈에' 목록과 같은 값이다.
