@@ -1,6 +1,6 @@
 // Calendar tab: month grid heatmap of daily spending.
 import { useState, useMemo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Bus } from "lucide-react";
 import { useTheme, F, paperCard, tone, card } from "../lib/theme";
 import { CatBadge } from "../components/common";
 import { fmtWon, netAmount, monthLabel, monthKeyOffset, daysInMonthKey, firstWeekday, dateStrFor, todayISO } from "../lib/data";
@@ -74,6 +74,11 @@ export function CalendarView({ ctx }) {
   const cells = [...Array(offset).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
   const todayStr2 = todayISO();
 
+  // 대중교통 누른 날(2026-12-02, lib/transit.js) — 금액은 말일 한 줄에 모이고, 달력엔 탄 날마다 횟수만 표시
+  const rideOf = (dateStr) => Number((data.expenses || []).find((e) => e.linkedTransitMonth === dateStr.slice(0, 7))?.rideDays?.[dateStr]) || 0;
+  const fare = Number(data.transitFare) || 0;
+  const monthRides = Object.values((data.expenses || []).find((e) => e.linkedTransitMonth === viewKey)?.rideDays || {}).reduce((a, b) => a + b, 0);
+  const selectedRides = selectedDate ? rideOf(selectedDate) : 0;
   const selectedList = selectedDate ? data.expenses.filter((e) => !e.isReceivable && e.date === selectedDate).sort((a, b) => b.amount - a.amount) : [];
 
   return (
@@ -117,6 +122,7 @@ export function CalendarView({ ctx }) {
           const g = tone(T, "good");
           const big = intensity >= 0.5;
           const hasIncome = incomeDays.has(day);
+          const rides = rideOf(dateStr);
           return (
             <button key={i} onClick={() => setSelectedDate(isSelected ? null : dateStr)}
               style={{ background: "none", border: "none", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 5, padding: "2px 0" }}>
@@ -136,6 +142,11 @@ export function CalendarView({ ctx }) {
               <span style={{ fontSize: 11, color: amt ? (big ? T.ink : T.muted) : "transparent", fontFamily: F.mono, fontWeight: big ? 700 : 500 }}>
                 {amt ? (amt >= 10000 ? `${Math.round(amt / 1000) / 10}만` : amt.toLocaleString("ko-KR")) : "-"}
               </span>
+              {monthRides > 0 && (
+                <span aria-label={rides ? `대중교통 ${rides}번` : undefined} style={{ display: "flex", alignItems: "center", gap: 1, fontSize: 10, lineHeight: 1, color: rides ? T.gold : "transparent", fontWeight: 700, marginTop: -2 }}>
+                  <Bus size={10} aria-hidden="true" />{rides || 0}
+                </span>
+              )}
             </button>
           );
         })}
@@ -144,6 +155,7 @@ export function CalendarView({ ctx }) {
         <span style={{ display: "flex", alignItems: "center", gap: 4 }}><span style={{ width: 9, height: 9, borderRadius: "50%", background: `${tone(T, "good").fill}66` }} /> 많이 쓴 날</span>
         <span style={{ display: "flex", alignItems: "center", gap: 4 }}><span style={{ width: 9, height: 9, borderRadius: "50%", background: tone(T, "good").fill }} /> 최고 지출일</span>
         <span style={{ display: "flex", alignItems: "center", gap: 4 }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: T.good }} /> 입금일</span>
+        {monthRides > 0 && <span style={{ display: "flex", alignItems: "center", gap: 3, color: T.gold }}><Bus size={11} aria-hidden="true" /> 대중교통 {monthRides}번</span>}
       </div>
       </section>
 
@@ -172,7 +184,14 @@ export function CalendarView({ ctx }) {
       {selectedDate && (
         <div style={{ marginTop: 20 }}>
           <h2 style={{ margin: "0 2px 8px", color: T.cream, fontSize: 16, fontWeight: 800 }}>{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 내역</h2>
-          {selectedList.length === 0 ? (
+          {selectedRides > 0 && (
+            <div style={{ ...paperCard(T), display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", marginBottom: 8, color: T.ink, fontSize: 14 }}>
+              <Bus size={18} aria-hidden="true" style={{ color: T.gold }} />
+              <span style={{ flex: 1 }}>대중교통 {selectedRides}번{fare ? ` · ${fmtWon(selectedRides * fare)}` : ""}</span>
+              <span style={{ color: T.inkMuted, fontSize: 12 }}>말일 카드값에</span>
+            </div>
+          )}
+          {selectedList.length === 0 ? (selectedRides > 0 ? null :
             <div style={{ ...paperCard(T), textAlign: "center", color: T.muted, padding: "24px 14px" }}>이 날 기록이 없어요.</div>
           ) : (
             <div style={paperCard(T)}>

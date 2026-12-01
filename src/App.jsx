@@ -4,7 +4,8 @@ import { STORAGE_KEY, INBOX_KEY, SEEN_KEY, SEEN_DEAL_KEY, ALERT_LOG_KEY } from "
 import { THEMES, DARK, ThemeContext, F, applyThemeVars } from "./lib/theme";
 import { defaultData, migrate, autoCategorize, autoProcessFixed, repairMisdatedAuto, findPayDeposit, fixedInfo, monthKey, monthKeyOffset, daysInMonthKey, todayISO, netAmount, nextDayOfMonth, effectiveBill, personalView, potSummary } from "./lib/data";
 import { NavBtn } from "./components/common";
-import { pullPendingPayments, saveBackup, inNativeApp, pushSummary } from "./lib/native";
+import { pullPendingPayments, saveBackup, inNativeApp, pushSummary, transitTaps, ackTransitTaps } from "./lib/native";
+import { applyWidgetTaps } from "./lib/transit";
 import { autoRecordPayments, isCancelText, dealKey, ledgerBalance, syncMoment } from "./lib/auto-record";
 import { fetchDrops, markApplied } from "./lib/drop";
 import { parseStatement, reconcileStatement, reprojectInstallment } from "./lib/statement";
@@ -636,6 +637,36 @@ function AppInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
 
+  /*
+    **위젯에서 누른 대중교통**(2026-12-02, 껍데기 1.16). 껍데기는 누른 시각만 모아 두고(TransitTaps.kt), 여기서 켤 때·돌아올 때·15초마다
+    가져와 넣는다(lib/transit.js applyWidgetTaps — transitLastTapMs보다 뒤의 것만이라 두 번 안 들어간다). 넣은 뒤에 껍데기 쪽을 지운다.
+  */
+  useEffect(() => {
+    if (!loaded) return;
+    const run = () => {
+      const taps = transitTaps();
+      if (!taps.length || !dataRef.current) return;
+      const r = applyWidgetTaps(dataRef.current, taps);
+      if (r) {
+        persist(r.data);
+        dataRef.current = r.data;
+        if (r.count) showToast(`위젯에서 누른 대중교통 ${r.count}번을 넣었어요`);
+      }
+      ackTransitTaps(Math.max(...taps.map(Number)));
+    };
+    run();
+    const onVis = () => { if (document.visibilityState === "visible") run(); };
+    window.addEventListener("passbook-native-resume", run);
+    document.addEventListener("visibilitychange", onVis);
+    const tick = inNativeApp() ? setInterval(() => { if (document.visibilityState === "visible") run(); }, 15000) : null;
+    return () => {
+      if (tick) clearInterval(tick);
+      window.removeEventListener("passbook-native-resume", run);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
   const toastTimer = useRef(null);
   const showToast = (msg) => {
     clearTimeout(toastTimer.current);
@@ -1031,6 +1062,8 @@ function AppInner() {
       week = 엿새 전 ~ 오늘, 날마다 쓴 돈(오늘 쓴 돈 todaySpent와 같은 기준: 카드반영·'그 달 한 줄'·대리결제 뺌).
     */
     bal: accountBalance,
+    // 위젯 대중교통 단추(1.16): 요금이 있을 때만. rides·amount = 이번 달 줄, 껍데기는 아직 안 넘긴 누름을 더해 보여 준다
+    transit: Number(data.transitFare) > 0 ? (() => { const r = (data.expenses || []).find((e) => e.linkedTransitMonth === curKey); return { fare: Number(data.transitFare), rides: Number(r?.rides) || 0, amount: Number(r?.amount) || 0, month: curKey, lastMs: Number(data.transitLastTapMs) || 0 }; })() : null,
     week: Array.from({ length: 7 }, (_, i) => {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6 + i);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

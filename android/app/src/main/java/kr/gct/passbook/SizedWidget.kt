@@ -81,7 +81,7 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
                 // 5×2는 1.15에서 모양이 바뀌었다(오른쪽 네 줄 + 최근 7일 막대) — 따로 그린다
                 if (s != null && Summary.spentFocus(s)) {
                     drawSpent(ctx, v, s, kind, hasBar, hasToday, hasPill, hasSub, 4)
-                    v.setViewVisibility(R.id.w_week, View.GONE); v.setViewVisibility(R.id.r3_dd, View.GONE)
+                    v.setViewVisibility(R.id.w_week, View.GONE); v.setViewVisibility(R.id.r3_dd, View.GONE); v.setViewVisibility(R.id.r4_btn, View.GONE)
                     v.setTextViewText(R.id.w_today_r, "")
                 } else draw52(ctx, manager, id, v, s)
                 click(ctx, v)
@@ -271,7 +271,8 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
                 for (i in 1..4) v.setViewVisibility(rowId(i), View.GONE)
                 return
             }
-            val can = s.optLong("canSpend", 0L)
+            val trPend = s.optJSONObject("transit")?.let { TransitTaps.pending(ctx, it) * it.optLong("fare", 0L) } ?: 0L
+            val can = s.optLong("canSpend", 0L) - trPend
             val per = s.optLong("perDay", 0L)
             val today = s.optLong("today", 0L)
             val short = can < 0
@@ -312,7 +313,7 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
             // 오른쪽 네 줄
             val bal = if (s.has("bal")) s.optLong("bal", 0L) else s.optLong("bank", 0L)
             setRow(v, 1, "통장", Summary.won(bal), INK2)
-            setRow(v, 2, "안 낸 카드값", "−" + Summary.won(s.optLong("card", 0L)), RED2)
+            setRow(v, 2, "안 낸 카드값", "−" + Summary.won(s.optLong("card", 0L) + trPend), RED2)
             val due = s.optJSONObject("due")
             val whenMs = due?.optLong("whenMs", 0L) ?: 0L
             val dDays = if (whenMs > 0) Math.ceil((whenMs - System.currentTimeMillis()) / 86_400_000.0).toInt() else (due?.optInt("days", -1) ?: -1)
@@ -325,7 +326,22 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
                 setRow(v, 3, "남은 고정지출", "−" + Summary.won(s.optLong("fixedLeft", 0L)), RED2)
                 v.setViewVisibility(R.id.r3_dd, View.GONE)
             }
-            setRow(v, 4, "말일까지", s.optInt("daysLeft", 0).toString() + "일", INK2)
+            /*
+              대중교통 단추(1.16): 요금을 적어 둔 폰이면 넷째 줄이 '대중교통 N번 · 금액 [+ 탔어요]'. 누르면 TransitTaps.Receiver가
+              시각을 모아 두고 바로 다시 그린다(웹이 넣기 전까지 횟수·금액·더 써도 되는 돈·카드값을 여기서 미리 더해 보여 준다).
+            */
+            val tr = s.optJSONObject("transit")
+            if (tr != null && tr.optLong("fare", 0L) > 0) {
+                val (rides, amount) = TransitTaps.monthNow(ctx, tr)
+                setRow(v, 4, "대중교통 " + rides + "번", Summary.won(amount), INK2)
+                v.setViewVisibility(R.id.r4_btn, View.VISIBLE)
+                v.setOnClickPendingIntent(R.id.r4_btn, PendingIntent.getBroadcast(ctx, 52,
+                    Intent(TransitTaps.ACTION).setClass(ctx, TransitTaps.Receiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            } else {
+                setRow(v, 4, "말일까지", s.optInt("daysLeft", 0).toString() + "일", INK2)
+                v.setViewVisibility(R.id.r4_btn, View.GONE)
+            }
         }
 
         private fun setRow(v: RemoteViews, i: Int, label: String, value: String, color: Int) {

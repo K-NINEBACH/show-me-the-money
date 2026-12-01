@@ -187,6 +187,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        /* 위젯 대중교통 단추(1.16): 누른 시각 목록 · 넣은 것 지우기 */
+        @JavascriptInterface
+        fun transitTaps(): String = org.json.JSONArray(TransitTaps.list(applicationContext)).toString()
+
+        @JavascriptInterface
+        fun ackTransitTaps(upto: String) {
+            TransitTaps.ack(applicationContext, upto.toLongOrNull() ?: return)
+            SizedWidget.refresh(applicationContext)
+        }
+
         @JavascriptInterface
         fun pendingCount(): Int = PaymentQueue.count(applicationContext)
 

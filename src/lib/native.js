@@ -187,3 +187,15 @@ export function readBackup(name) {
     return null;
   }
 }
+
+/* ── 위젯 대중교통 단추(껍데기 1.16) ── 누른 시각 목록(ms). 옛 껍데기면 빈 목록 */
+export function transitTaps() {
+  const b = bridge();
+  if (!b?.transitTaps) return [];
+  try { const arr = JSON.parse(b.transitTaps() || "[]"); return Array.isArray(arr) ? arr : []; } catch { return []; }
+}
+/** 넣은 누름(이 시각까지)을 껍데기에서 지운다 */
+export function ackTransitTaps(uptoMs) {
+  const b = bridge();
+  try { b?.ackTransitTaps?.(String(uptoMs)); } catch { /* 옛 껍데기 */ }
+}

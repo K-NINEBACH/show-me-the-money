@@ -77,6 +77,11 @@
                 android:resource="@xml/widget_summary_info" />
         </receiver>
 
+        <!-- 위젯 대중교통 단추(1.16) — 누른 시각만 모아 두고 웹이 가져간다(TransitTaps.kt) -->
+        <receiver android:name=".TransitTaps$Receiver" android:exported="false">
+            <intent-filter><action android:name="kr.gct.passbook.TRANSIT_TAP" /></intent-filter>
+        </receiver>
+
         <!-- 크기별 위젯(1.8) — 그리는 건 SizedWidget이 다 한다 -->
         <receiver android:name=".WidgetS22" android:exported="false" android:label="내 돈 · 2×2">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

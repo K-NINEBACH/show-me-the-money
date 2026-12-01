@@ -6,6 +6,7 @@ import { useTheme, F, inputSty, primaryBtn, tone, card } from "../lib/theme";
 import { fmtWon, monthLabel, todayISO, parsePaymentText, sortFixedList, fixedInfo, nextDayOfMonth, monthKeyOffset, netAmount } from "../lib/data";
 import { MoneyInput, QuickAmountButtons } from "../components/common";
 import { syncMoment } from "../lib/auto-record";
+import { applyTransitTap, transitCardId } from "../lib/transit";
 import { parseStatement, reconcileStatement } from "../lib/statement";
 
 export function HomeView({ ctx }) {
@@ -1124,9 +1125,7 @@ function TransitTap({ T, ctx }) {
   if (cards.length === 0) return null;
   const fare = Number(data.transitFare) || 0;
   const row = (data.expenses || []).find((e) => e.linkedTransitMonth === curKey);
-  const valid = (id) => id && cards.some((c) => c.id === id);
-  const lastRow = (data.expenses || []).filter((e) => e.linkedTransitMonth && valid(e.cardId)).sort((a, b) => String(b.linkedTransitMonth).localeCompare(String(a.linkedTransitMonth)))[0];
-  const cardId = valid(row?.cardId) ? row.cardId : valid(data.transitCardId) ? data.transitCardId : lastRow?.cardId || cards[0].id;
+  const cardId = transitCardId(data, curKey);
   const cardName = cards.find((c) => c.id === cardId)?.name || "";
   const rides = Number(row?.rides) || 0;
 
@@ -1139,24 +1138,10 @@ function TransitTap({ T, ctx }) {
   };
   const tap = (dir) => {
     if (!fare) return setEditing(true);
-    if (dir < 0 && (!row || rides <= 0)) return;
-    const last = new Date(Number(curKey.slice(0, 4)), Number(curKey.slice(5, 7)), 0).getDate();
-    const date = `${curKey}-${String(last).padStart(2, "0")}`;
-    const amt = Math.max(0, Number(row?.amount || 0) + fare * dir);
-    const n = rides + dir;
-    let expenses;
-    if (row) {
-      expenses = amt > 0 ? data.expenses.map((e) => (e.id === row.id ? { ...e, amount: amt, rides: n, date } : e))
-        : data.expenses.filter((e) => e.id !== row.id);
-    } else {
-      const cat = data.categories.find((c) => c.name.includes("교통"))?.id || null;
-      expenses = [...data.expenses, { id: "e" + Date.now(), amount: fare, categoryId: cat, date, memo: "대중교통", isReceivable: false, settled: false,
-        repaidAmount: null, paymentMethod: "card", cardId, linkedBalanceId: null, linkedTransitMonth: curKey, rides: 1 }];
-    }
-    const delta = row ? amt - Number(row.amount || 0) : fare;
-    const nextCards = cards.map((c) => (c.id === cardId ? { ...c, bill: Math.max(0, Number(c.bill || 0) + delta) } : c));
-    persist({ ...data, expenses, cards: nextCards });
-    showToast(dir > 0 ? `대중교통 +${fmtWon(fare)} · 이번 달 ${n}번 ${fmtWon(amt)}` : `한 번 뺐어요 · 이번 달 ${n}번 ${fmtWon(amt)}`);
+    const r = applyTransitTap(data, dir);
+    if (!r) return;
+    persist(r.data);
+    showToast(dir > 0 ? `대중교통 +${fmtWon(fare)} · 이번 달 ${r.rides}번 ${fmtWon(r.amount)}` : `한 번 뺐어요 · 이번 달 ${r.rides}번 ${fmtWon(r.amount)}`);
   };
 
   return (
