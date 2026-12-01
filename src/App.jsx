@@ -1026,6 +1026,17 @@ function AppInner() {
     bank: accountBalance + payPending + incomePendingSum,
     pay: (payIn ? 0 : nextPay) + incomeNextSum,
     card: cardBillTotal, fixedLeft: unpaidFixedSum, fixedNext: nextFixedCash + nextFixedCard,
+    /*
+      5×2 위젯(껍데기 1.15, 2026-12-01 — "왼쪽 빈 곳 아쉬워" → 최근 7일 막대): 오른쪽 칸 '통장'은 잔액 그대로(bal — bank엔 곧 들어올 월급이 섞여 라벨과 어긋난다),
+      week = 엿새 전 ~ 오늘, 날마다 쓴 돈(오늘 쓴 돈 todaySpent와 같은 기준: 카드반영·'그 달 한 줄'·대리결제 뺌).
+    */
+    bal: accountBalance,
+    week: Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6 + i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const v = pdata.expenses.filter((e) => e.date === key && !e.isReceivable && !e.isCardAdjustment && !e.linkedMonthly && !e.linkedTransitMonth).reduce((s2, e) => s2 + netAmount(e), 0);
+      return { d: i === 6 ? "오늘" : "일월화수목금토"[d.getDay()], v };
+    }),
   };
   const hasPay = !!(monthlyPay || payIn);
   /*
