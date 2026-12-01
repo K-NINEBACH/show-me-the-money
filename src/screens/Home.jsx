@@ -7,6 +7,7 @@ import { fmtWon, monthLabel, todayISO, parsePaymentText, sortFixedList, fixedInf
 import { MoneyInput, QuickAmountButtons } from "../components/common";
 import { syncMoment } from "../lib/auto-record";
 import { applyTransitTap, transitCardId } from "../lib/transit";
+import { inNativeApp, diagnostics } from "../lib/native";
 import { parseStatement, reconcileStatement } from "../lib/statement";
 
 export function HomeView({ ctx }) {
@@ -1121,6 +1122,7 @@ function TransitTap({ T, ctx }) {
   const { data, persist, showToast, curKey } = ctx;
   const [editing, setEditing] = useState(false);
   const [fareIn, setFareIn] = useState("");
+  const [shellVer] = useState(() => { try { return inNativeApp() ? (diagnostics()?.version || "") : null; } catch { return null; } });
   const cards = data.cards || [];
   if (cards.length === 0) return null;
   const fare = Number(data.transitFare) || 0;
@@ -1128,6 +1130,15 @@ function TransitTap({ T, ctx }) {
   const cardId = transitCardId(data, curKey);
   const cardName = cards.find((c) => c.id === cardId)?.name || "";
   const rides = Number(row?.rides) || 0;
+  /*
+    위젯 단추가 안 보일 때 무엇이 막혔는지 바로 적는다(2026-12-02 "위젯에 버튼 안 생겼어"): 단추는 앱 1.16 이상 · 편도 요금 적음 ·
+    5×2 위젯('5칸 기본')일 때만 뜨고, 요금을 적은 뒤 앱을 한 번 벗어나야 위젯이 다시 그려진다.
+  */
+  const verOk = shellVer && shellVer.split(".").map(Number).reduce((a, n, i) => a + n * (i ? 1 : 1000), 0) >= 1016;
+  const widgetHint = shellVer == null ? null
+    : !verOk ? `위젯 단추는 앱 1.16부터예요 — 지금 ${shellVer || "옛 버전"}. 설정 맨 아래 '앱 버전'에서 새 버전을 받아 주세요`
+      : !fare ? "편도 요금을 적으면 위젯 '내 돈 · 5칸 기본'에도 단추가 떠요"
+        : "위젯 '내 돈 · 5칸 기본' 넷째 줄에도 단추가 있어요(안 보이면 앱을 한 번 닫았다 열기)";
 
   const saveFare = () => {
     const n = Number(fareIn);
@@ -1163,6 +1174,7 @@ function TransitTap({ T, ctx }) {
           {fare ? `+ ${fmtWon(fare)}` : "편도 요금 적기"}
         </button>
       </div>
+      {widgetHint && <div style={{ color: verOk ? T.muted : tone(T, "warn").text, fontSize: 11.5, marginTop: 6, lineHeight: 1.4 }}>{widgetHint}</div>}
       {editing && (
         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
           <div style={{ flex: 1 }}><MoneyInput value={fareIn} onChange={setFareIn} placeholder="편도 요금" ariaLabel="대중교통 편도 요금" /></div>
