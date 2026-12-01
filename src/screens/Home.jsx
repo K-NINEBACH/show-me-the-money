@@ -145,6 +145,8 @@ export function HomeView({ ctx }) {
         </button>
       </div>
 
+      <TransitTap T={T} ctx={ctx} />
+
       {panel && (
         <div ref={panelRef} id="home-panel" style={{ marginTop: 10, scrollMarginTop: 12 }}>
           {panel === "bank" && (
@@ -1103,6 +1105,90 @@ function StatementSync({ ctx, card }) {
         </div>
       )}
       {extras && extras.length === 0 && <div style={{ ...small, color: T.good, marginTop: 8 }}>앱 기록이 명세서와 다 맞아요.</div>}
+    </div>
+  );
+}
+
+/*
+  **대중교통 한 번 누르기**(2026-12-02, 사용자: "출퇴근 편도 2,050원 — 한 번 누르면 2,050원씩 쌓이게, 하이패스처럼 말일에 청구").
+  이번 달 대중교통 한 줄(linkedTransitMonth = 이번 달, 날짜 = 말일)에 편도 요금을 더하고 그 카드 카드값에도 더한다
+  (빠른입력·카드사 합계 문자와 같은 줄 — 합계 문자가 오면 그 금액으로 바뀐다). 말일 날짜라 '오늘 쓴 돈'엔 안 잡히고,
+  더 써도 되는 돈·하루 몫은 바로 줄어든다. 편도 요금은 사람마다 달라 `transitFare`(선택 칸)에 적는다 — 코드에 박지 않는다.
+  잘못 누르면 '−1'로 한 번 되돌린다(누른 횟수 `rides`).
+*/
+function TransitTap({ T, ctx }) {
+  const { data, persist, showToast, curKey } = ctx;
+  const [editing, setEditing] = useState(false);
+  const [fareIn, setFareIn] = useState("");
+  const cards = data.cards || [];
+  if (cards.length === 0) return null;
+  const fare = Number(data.transitFare) || 0;
+  const row = (data.expenses || []).find((e) => e.linkedTransitMonth === curKey);
+  const valid = (id) => id && cards.some((c) => c.id === id);
+  const lastRow = (data.expenses || []).filter((e) => e.linkedTransitMonth && valid(e.cardId)).sort((a, b) => String(b.linkedTransitMonth).localeCompare(String(a.linkedTransitMonth)))[0];
+  const cardId = valid(row?.cardId) ? row.cardId : valid(data.transitCardId) ? data.transitCardId : lastRow?.cardId || cards[0].id;
+  const cardName = cards.find((c) => c.id === cardId)?.name || "";
+  const rides = Number(row?.rides) || 0;
+
+  const saveFare = () => {
+    const n = Number(fareIn);
+    if (!n || n <= 0) return showToast("편도 요금을 적어 주세요");
+    persist({ ...data, transitFare: n, transitCardId: cardId });
+    setEditing(false);
+    showToast(`편도 ${fmtWon(n)}으로 적었어요`);
+  };
+  const tap = (dir) => {
+    if (!fare) return setEditing(true);
+    if (dir < 0 && (!row || rides <= 0)) return;
+    const last = new Date(Number(curKey.slice(0, 4)), Number(curKey.slice(5, 7)), 0).getDate();
+    const date = `${curKey}-${String(last).padStart(2, "0")}`;
+    const amt = Math.max(0, Number(row?.amount || 0) + fare * dir);
+    const n = rides + dir;
+    let expenses;
+    if (row) {
+      expenses = amt > 0 ? data.expenses.map((e) => (e.id === row.id ? { ...e, amount: amt, rides: n, date } : e))
+        : data.expenses.filter((e) => e.id !== row.id);
+    } else {
+      const cat = data.categories.find((c) => c.name.includes("교통"))?.id || null;
+      expenses = [...data.expenses, { id: "e" + Date.now(), amount: fare, categoryId: cat, date, memo: "대중교통", isReceivable: false, settled: false,
+        repaidAmount: null, paymentMethod: "card", cardId, linkedBalanceId: null, linkedTransitMonth: curKey, rides: 1 }];
+    }
+    const delta = row ? amt - Number(row.amount || 0) : fare;
+    const nextCards = cards.map((c) => (c.id === cardId ? { ...c, bill: Math.max(0, Number(c.bill || 0) + delta) } : c));
+    persist({ ...data, expenses, cards: nextCards });
+    showToast(dir > 0 ? `대중교통 +${fmtWon(fare)} · 이번 달 ${n}번 ${fmtWon(amt)}` : `한 번 뺐어요 · 이번 달 ${n}번 ${fmtWon(amt)}`);
+  };
+
+  return (
+    <div style={{ marginTop: 10, background: T.bg2, borderRadius: 14, padding: "10px 12px", boxShadow: T.shadow || "none" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
+          <div style={{ color: T.cream, fontSize: 14, fontWeight: 700 }}>대중교통</div>
+          <div style={{ color: T.muted, fontSize: 12 }}>
+            {row ? `이번 달 ${rides ? rides + "번 · " : ""}${fmtWon(row.amount)}` : "이번 달 아직 없음"} · 말일 {cardName}
+            {fare > 0 && <button onClick={() => { setFareIn(String(fare)); setEditing(!editing); }} style={{ background: "none", border: "none", color: T.muted, textDecoration: "underline", fontSize: 12, padding: "0 0 0 6px", cursor: "pointer" }}>편도 {fmtWon(fare)}</button>}
+          </div>
+        </div>
+        {rides > 0 && (
+          <button onClick={() => tap(-1)} aria-label="대중교통 한 번 빼기"
+            style={{ minWidth: 44, minHeight: 44, borderRadius: 12, border: `1px solid ${T.border}`, background: "transparent", color: T.muted, fontSize: 13.5, fontWeight: 700, cursor: "pointer" }}>−1</button>
+        )}
+        <button onClick={() => tap(1)}
+          style={{ minHeight: 44, padding: "0 14px", borderRadius: 12, border: "none", background: T.gold, color: T.onGold, fontSize: 14, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+          {fare ? `+ ${fmtWon(fare)}` : "편도 요금 적기"}
+        </button>
+      </div>
+      {editing && (
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <div style={{ flex: 1 }}><MoneyInput value={fareIn} onChange={setFareIn} placeholder="편도 요금" ariaLabel="대중교통 편도 요금" /></div>
+          {cards.length > 1 && !row && (
+            <select value={cardId} onChange={(e) => persist({ ...data, transitCardId: e.target.value })} aria-label="대중교통 카드" style={{ ...inputSty(T), width: "auto" }}>
+              {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
+          <button onClick={saveFare} style={{ ...primaryBtn(T), width: "auto", padding: "0 14px" }}>저장</button>
+        </div>
+      )}
     </div>
   );
 }
