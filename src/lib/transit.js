@@ -69,3 +69,23 @@ export function applyWidgetTaps(data, taps) {
   }
   return { data: { ...d, transitLastTapMs: fresh[fresh.length - 1] }, count: n };
 }
+
+/*
+  **날짜 모르는 횟수**(2026-12-02 폰 백업: rides 4 · rideDays 합 1). 첫 판(e5a52a2)은 누른 횟수만 적고 날을 안 적었다.
+  rides − 날마다 합 = 날짜 모르는 횟수. 달력에서 +를 누르면 이것부터 그 날로 옮긴다(금액·카드값 그대로) — 없을 때만 새로 탄 것으로 더한다.
+*/
+export function unassignedRides(row) {
+  if (!row) return 0;
+  const sum = Object.values(row.rideDays || {}).reduce((a, b) => a + Number(b || 0), 0);
+  return Math.max(0, (Number(row.rides) || 0) - sum);
+}
+
+export function assignRideDay(data, ms) {
+  const day = dayOf(ms);
+  const row = (data.expenses || []).find((e) => e.linkedTransitMonth === day.slice(0, 7));
+  if (!unassignedRides(row)) return null;
+  const days = { ...(row.rideDays || {}) };
+  days[day] = (days[day] || 0) + 1;
+  const expenses = data.expenses.map((e) => (e.id === row.id ? { ...e, rideDays: days } : e));
+  return { data: { ...data, expenses }, rides: Number(row.rides) || 0, amount: Number(row.amount) || 0, left: unassignedRides({ ...row, rideDays: days }) };
+}
