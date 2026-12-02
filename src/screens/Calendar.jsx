@@ -3,11 +3,12 @@ import { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight, Bus } from "lucide-react";
 import { useTheme, F, paperCard, tone, card } from "../lib/theme";
 import { CatBadge } from "../components/common";
+import { applyTransitTap } from "../lib/transit";
 import { fmtWon, netAmount, monthLabel, monthKeyOffset, daysInMonthKey, firstWeekday, dateStrFor, todayISO } from "../lib/data";
 
 export function CalendarView({ ctx }) {
   const T = useTheme();
-  const { data, curKey } = ctx;
+  const { data, curKey, persist, showToast } = ctx;
   const [viewKey, setViewKey] = useState(curKey);
   const [selectedDate, setSelectedDate] = useState(null);
   const catMap = Object.fromEntries(data.categories.map((c) => [c.id, c]));
@@ -79,6 +80,18 @@ export function CalendarView({ ctx }) {
   const fare = Number(data.transitFare) || 0;
   const monthRides = Object.values((data.expenses || []).find((e) => e.linkedTransitMonth === viewKey)?.rideDays || {}).reduce((a, b) => a + b, 0);
   const selectedRides = selectedDate ? rideOf(selectedDate) : 0;
+  /*
+    그 날 탄 횟수 고치기(2026-12-02, 사용자: "오늘 3번 중 2번은 어제 탄 거야, 달력엔 오늘 3번으로 나와").
+    이번 달·오늘까지만(지난달 카드값은 이미 청구됐을 수 있다). 그 날 정오 시각으로 넣고 빼서 그 날 칸만 바뀐다.
+  */
+  const canEditRides = fare > 0 && selectedDate && selectedDate.slice(0, 7) === curKey && selectedDate <= todayStr2;
+  const ridesOn = (dir) => {
+    const [y, m, d] = selectedDate.split("-").map(Number);
+    const r = applyTransitTap(data, dir, new Date(y, m - 1, d, 12).getTime());
+    if (!r) return;
+    persist(r.data);
+    showToast?.(`${m}/${d} 대중교통 ${dir > 0 ? "+1" : "−1"} · 이번 달 ${r.rides}번`);
+  };
   const selectedList = selectedDate ? data.expenses.filter((e) => !e.isReceivable && e.date === selectedDate).sort((a, b) => b.amount - a.amount) : [];
 
   return (
@@ -184,11 +197,17 @@ export function CalendarView({ ctx }) {
       {selectedDate && (
         <div style={{ marginTop: 20 }}>
           <h2 style={{ margin: "0 2px 8px", color: T.cream, fontSize: 16, fontWeight: 800 }}>{Number(selectedDate.slice(5, 7))}월 {Number(selectedDate.slice(8, 10))}일 내역</h2>
-          {selectedRides > 0 && (
+          {(selectedRides > 0 || canEditRides) && (
             <div style={{ ...paperCard(T), display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", marginBottom: 8, color: T.ink, fontSize: 14 }}>
               <Bus size={18} aria-hidden="true" style={{ color: T.gold }} />
-              <span style={{ flex: 1 }}>대중교통 {selectedRides}번{fare ? ` · ${fmtWon(selectedRides * fare)}` : ""}</span>
-              <span style={{ color: T.inkMuted, fontSize: 12 }}>말일 카드값에</span>
+              <span style={{ flex: 1 }}>대중교통 {selectedRides}번{fare && selectedRides ? ` · ${fmtWon(selectedRides * fare)}` : ""}
+                <span style={{ display: "block", color: T.inkMuted, fontSize: 12 }}>말일 카드값에</span></span>
+              {canEditRides && (<>
+                <button type="button" onClick={() => ridesOn(-1)} disabled={!selectedRides} aria-label="이 날 대중교통 한 번 빼기"
+                  style={{ minWidth: 44, minHeight: 40, borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: selectedRides ? T.ink : T.inkMuted, fontSize: 16, fontWeight: 700, opacity: selectedRides ? 1 : 0.4 }}>−</button>
+                <button type="button" onClick={() => ridesOn(1)} aria-label="이 날 대중교통 한 번 더하기"
+                  style={{ minWidth: 44, minHeight: 40, borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.ink, fontSize: 16, fontWeight: 700 }}>+</button>
+              </>)}
             </div>
           )}
           {selectedList.length === 0 ? (selectedRides > 0 ? null :

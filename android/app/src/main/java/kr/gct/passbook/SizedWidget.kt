@@ -54,8 +54,8 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
 
         private const val GOOD = 0xFF2F6B10.toInt()
         private const val WARN = 0xFFB45F06.toInt()
-        private const val DANGER = 0xFFC62828.toInt()
-        private const val MUTED = 0xFF6B7A62.toInt()
+        private const val DANGER = 0xFFB2322C.toInt()
+        private const val MUTED = 0xFF7A7266.toInt()
 
         private fun layoutOf(kind: String) = when (kind) {
             "22" -> R.layout.widget_w22
@@ -124,7 +124,7 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
 
             v.setTextViewText(R.id.w_title, if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈")
             v.setTextViewText(R.id.w_amount, (if (short) "-" else "") + Summary.won(Math.abs(can)))
-            v.setTextColor(R.id.w_amount, color)
+            v.setTextColor(R.id.w_amount, if (short) DANGER else 0xFF1D241C.toInt()) // 1.17: 5×2처럼 큰 숫자는 짙은 글자, 모자랄 때만 빨강
             v.setTextViewText(R.id.w_per, if (short) "" else "하루 ${Summary.won(per)}")
 
             // 아래 작은 줄 — 말일까지 N일 · (낡았으면 N일 전 기준) · 결제일이 일주일 안이면 "10/12(내일) … 나가요"
@@ -194,7 +194,7 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
           큰 숫자 = 이번 달 쓴 돈 · 오른쪽 작게 오늘 · 알약 = 지난달 같은 날 비교(더 썼으면 빨강) ·
           식 칸(5×3·5×4) = 카드 / 현금·이체 / 나간 고정지출(셋 합 = 큰 숫자) + 더 써도 되는 돈. 막대는 숨긴다(하루 몫 기준이라).
         */
-        private const val INK = 0xFF1B2A12.toInt()
+        private const val INK = 0xFF1D241C.toInt()
         private fun drawSpent(ctx: Context, v: RemoteViews, s: JSONObject, kind: String,
                               hasBar: Boolean, hasToday: Boolean, hasPill: Boolean, hasSub: Boolean, rowCount: Int) {
             val today = s.optLong("today", 0L)
