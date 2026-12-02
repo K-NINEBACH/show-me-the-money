@@ -22,5 +22,12 @@ check("0", effectiveBill({ bill: 0, payDay: 12, paidAllMs: at(5) }, 300000, "202
 console.log("\n[6] 지난달에 '결제하기'를 눌렀어도 이번 달엔 다시 바닥을 깐다");
 check("기록 합", effectiveBill({ bill: 0, payDay: 12, paidAllMs: new Date(2026, 7, 28).getTime() }, 300000, "2026-09"), 300000);
 
+console.log("\n[7] 지난달 카드값을 아직 안 냈으면 지난달 기록도 바닥에 넣는다(2026-12-02 현대 11월 잔금)");
+check("월초·결제 전", effectiveBill({ bill: 1180000, payDay: 12 }, 60000, "2026-12", 1276000, 1), 1336000);
+check("이번 달 결제 확인 뒤엔 안 넣음", effectiveBill({ bill: 60000, payDay: 12, paidLog: [{ at: new Date(2026, 11, 1, 9).getTime(), amount: 1279363 }] }, 60000, "2026-12", 1276000, 2), 60000);
+check("결제일 +2일 지나면 안 넣음", effectiveBill({ bill: 60000, payDay: 12 }, 60000, "2026-12", 1276000, 15), 60000);
+check("한 달 일찍 내는 카드는 안 넣음", effectiveBill({ bill: 60000, payDay: 14, earlyPay: true }, 60000, "2026-12", 900000, 2), 60000);
+check("이번 달 카드 앱과 맞췄으면 안 넣음", effectiveBill({ bill: 70000, payDay: 12, syncedAtMs: new Date(2026, 11, 1, 9).getTime() }, 60000, "2026-12", 1276000, 2), 70000);
+
 console.log(fail === 0 ? "\n전부 통과" : `\n${fail}건 실패`);
 process.exit(fail ? 1 : 0);

@@ -599,11 +599,22 @@ export function sortFixedList(list, sortKey) {
   예외 — 이번 달 쓴 것을 이미 낸 경우: 홈 '결제하기'로 다 냈거나(paidAllMs가 이번 달), 결제일 이틀 뒤부터 결제 확인이
   왔으면(paidLog — 이번 달 쓴 것을 미리 일부 낸 것; 결제일을 모르면 이번 달 아무 결제든) 바닥을 안 깐다.
 */
-export function effectiveBill(card, monthUse, curKey) {
+/*
+  **지난달 기록도 바닥에 넣는다 — 지난달 카드값을 아직 안 냈으면**(2026-12-02, 사용자: "11월에서 12월로 넘어오면 카드값·고정지출이
+  다 선반영돼야지, 11월 잔금 치렀는데 이번 달 쓸 돈이 확 줄면 어떡해"). 달이 바뀌면 바닥이 새 달 기록만 봐서, bill이 11월 기록보다
+  적게 새 있던 만큼(약 15만 원)이 1일부터 숫자에서 빠졌다가 실제로 낼 때 한꺼번에 줄었다. 이번 달에 그 카드 결제 확인·결제하기·
+  카드 앱 맞추기가 아직 없고 결제일 +2일 전이면 바닥 = 지난달 기록 + 이번 달 기록. 한 달 일찍 내는 카드(롯데)는 지난달에 이미 냈다.
+*/
+export function effectiveBill(card, monthUse, curKey, prevUse = 0, dayNow = new Date().getDate()) {
   const inThisMonth = (ms) => { const t = Number(ms || 0); if (!t) return null; const d = new Date(t); return monthKey(d) === curKey ? d.getDate() : null; };
   const lateCut = Number(card.payDay) >= 1 ? Number(card.payDay) + 2 : 0;
   const paidThisMonth = inThisMonth(card.paidAllMs) != null
     || (card.paidLog || []).some((p) => { const day = inThisMonth(p.at); return day != null && day > lateCut; });
   const billRaw = Number(card.bill || 0);
-  return paidThisMonth ? billRaw : Math.max(billRaw, Number(monthUse || 0));
+  if (paidThisMonth) return billRaw;
+  const prevOpen = !card.earlyPay && Number(prevUse) > 0
+    && inThisMonth(card.paidAllMs) == null && inThisMonth(card.syncedAtMs) == null
+    && !(card.paidLog || []).some((p) => inThisMonth(p.at) != null)
+    && !(lateCut && dayNow > lateCut);
+  return Math.max(billRaw, Number(monthUse || 0) + (prevOpen ? Number(prevUse) : 0));
 }

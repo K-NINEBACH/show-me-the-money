@@ -844,7 +844,10 @@ function AppInner() {
       .filter((e) => (e.paymentMethod || "cash") === "card" && e.cardId === c.id)
       .reduce((s, e) => s + Number(e.amount), 0);
     const billRaw = Number(c.bill || 0);
-    const billEff = effectiveBill(c, monthUse, curKey);
+    const prevUse = pdata.expenses
+      .filter((e) => (e.paymentMethod || "cash") === "card" && e.cardId === c.id && !e.isReceivable && e.date.slice(0, 7) === monthKeyOffset(curKey, -1))
+      .reduce((s, e) => s + Number(e.amount), 0);
+    const billEff = effectiveBill(c, monthUse, curKey, prevUse, dayIntoCycle);
     const billGap = billEff - billRaw;
     const total = billEff + fixedPortion;
     /*

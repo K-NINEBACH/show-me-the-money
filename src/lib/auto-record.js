@@ -1,4 +1,4 @@
-import { parsePaymentText, todayISO, fixedInfo, monthKeyOffset } from "./data";
+import { parsePaymentText, todayISO, fixedInfo, monthKeyOffset, effectiveBill } from "./data";
 import { reprojectInstallment } from "./statement";
 
 /*
@@ -842,7 +842,15 @@ export function autoRecordPayments(data, items, held = []) {
       .filter((e) => (e.paymentMethod || "cash") === "card" && e.cardId === card.id && !e.isReceivable && keyOf(e.date) === mKey)
       .reduce((s2, e) => s2 + Number(e.amount), 0);
     const cur = cards.find((c) => c.id === card.id);
-    const before = Number(cur?.bill || 0);
+    /*
+      낸 금액을 가를 때도 홈과 같은 바닥(effectiveBill — 지난달 기록 포함)으로 본다(2026-12-02). 12/1 현대 1,279,363원은 11월 일시불만
+      낸 것인데, bill이 11월 기록보다 15만 원 적게 새 있어서 '일시불 + 11월 할부'로 잘못 보고 할부를 낸 것으로 적었다 →
+      다음 날 할부 잔금 155,694원이 나갈 때 앱엔 낼 돈이 없어 숫자가 그만큼 줄었다.
+    */
+    const prevUse = expenses
+      .filter((e) => (e.paymentMethod || "cash") === "card" && e.cardId === card.id && !e.isReceivable && keyOf(e.date) === monthKeyOffset(mKey, -1))
+      .reduce((s2, e) => s2 + Number(e.amount), 0);
+    const before = cur ? effectiveBill(cur, monthUse, mKey, prevUse, Number(String(dateISO).slice(8, 10)) || new Date().getDate()) : 0;
     let installPaid = null;
     let fixedNote = null;
     if (cur?.earlyPay) {
