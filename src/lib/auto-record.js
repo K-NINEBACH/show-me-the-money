@@ -893,7 +893,15 @@ export function autoRecordPayments(data, items, held = []) {
     cards = cards.map((c) => (c.id === card.id
       ? { ...c, bill: after, paidAtMs: Date.now(), paidLog, ...(installPaid ? { installPaid: { ...(c.installPaid || {}), [instKey]: installPaid } } : {}) }
       : c));
-    settled.push({ item, card: card.name, paid, before, after, partial: !full && !instOnly, instOnly, fixedNote });
+    /*
+      **앱이 알던 지난달 몫과 실제로 낸 돈의 차이**(2026-12-02, 사용자: "11월 카드값 잔금 치렀는데 이번 달 쓸 수 있는 돈이 확 줄어들면 어떡해").
+      카드값을 내는 것 자체는 통장과 카드값이 같이 줄어 '더 써도 되는 돈'을 안 바꾼다. 줄었다면 그 차이는 알림이 없어 앱이
+      몰랐던 지난달 결제(하이패스 등)다 — 그 돈만큼 실제로 더 나간 것이라 숫자는 맞게 바뀐 것이지만, 왜 줄었는지 보이게 적는다.
+      전액 결제로 본 때만(일부 결제는 비교할 기준이 없다).
+    */
+    const expected = full && !cur?.earlyPay ? oldBill + (installPaid && installPaid === prevInst ? prevInst : 0) : null;
+    const gap = expected != null ? paid - expected : 0;
+    settled.push({ item, card: card.name, paid, before, after, partial: !full && !instOnly, instOnly, fixedNote, gap });
     return true;
   };
 

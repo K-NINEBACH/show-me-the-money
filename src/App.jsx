@@ -240,7 +240,7 @@ function AppInner() {
         : other.has(i) ? "등록 안 한 다른 통장(계좌 끝자리가 다름)이라 넘김"
         : dupSet.has(i) ? "이미 반영한 카드값 결제라 넘김"
         : quiet.has(i) ? "명세서·결제금액 안내라 넘김"
-        : paidOf.has(i) ? `카드값 ${paidOf.get(i).instOnly ? "지난달 할부 몫" : paidOf.get(i).partial ? "일부" : "전액"} 결제 확인 → ${paidOf.get(i).card} ${Number(paidOf.get(i).before).toLocaleString("ko-KR")}원 → ${Number(paidOf.get(i).after).toLocaleString("ko-KR")}원${paidOf.get(i).fixedNote ? ` · ${paidOf.get(i).fixedNote.name} ${paidOf.get(i).fixedNote.after.toLocaleString("ko-KR")}원으로(남은 회차 다시 계산)` : ""}`
+        : paidOf.has(i) ? `카드값 ${paidOf.get(i).instOnly ? "지난달 할부 몫" : paidOf.get(i).partial ? "일부" : "전액"} 결제 확인 → ${paidOf.get(i).card} ${Number(paidOf.get(i).before).toLocaleString("ko-KR")}원 → ${Number(paidOf.get(i).after).toLocaleString("ko-KR")}원${paidOf.get(i).fixedNote ? ` · ${paidOf.get(i).fixedNote.name} ${paidOf.get(i).fixedNote.after.toLocaleString("ko-KR")}원으로(남은 회차 다시 계산)` : ""}${Math.abs(paidOf.get(i).gap || 0) >= 1000 ? ` · 앱이 알던 것보다 ${won(paidOf.get(i).gap)}` : ""}`
         : transitOf.has(i) ? `${transitOf.get(i).month}월 대중교통 합계 반영${transitOf.get(i).paid ? " · 이미 낸 카드값이라 카드값은 그대로" : ""}`
         : isCancelText(i.text) ? "취소 → 기록 되돌림"
         : inBill.has(i) ? "자동 기록함 · 이미 맞춘 카드값에 들어 있어 카드값은 그대로"
@@ -261,7 +261,7 @@ function AppInner() {
     if (otherAcct?.length) msgs.push(`등록 안 한 다른 통장 알림 ${otherAcct.length}건은 넘겼어요`);
     for (const s of settled.filter((x, i, a) => a.findIndex((y) => y.card === x.card) === i)) {
       const last = settled.filter((y) => y.card === s.card).slice(-1)[0];
-      msgs.push(`${s.card} 카드값 ${last.instOnly ? "지난달 할부 몫 " : last.partial ? "일부 " : ""}결제를 확인했어요 · 남은 카드값 ${last.after.toLocaleString("ko-KR")}원${last.fixedNote ? ` · ${last.fixedNote.name} ${last.fixedNote.after.toLocaleString("ko-KR")}원` : ""}`);
+      msgs.push(`${s.card} 카드값 ${last.instOnly ? "지난달 할부 몫 " : last.partial ? "일부 " : ""}결제를 확인했어요 · 남은 카드값 ${last.after.toLocaleString("ko-KR")}원${last.fixedNote ? ` · ${last.fixedNote.name} ${last.fixedNote.after.toLocaleString("ko-KR")}원` : ""}${last.gap >= 1000 ? ` · 앱이 몰랐던 지난달 결제 ${last.gap.toLocaleString("ko-KR")}원이 있었어요(알림 없던 결제 — 더 써도 되는 돈이 그만큼 줄어요)` : last.gap <= -1000 ? ` · 앱이 알던 것보다 ${(-last.gap).toLocaleString("ko-KR")}원 덜 나갔어요(그만큼 늘어요)` : ""}`);
     }
     for (const t of transits) {
       msgs.push(t.paid
