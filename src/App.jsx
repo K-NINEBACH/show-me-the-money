@@ -5,7 +5,7 @@ import { THEMES, DARK, ThemeContext, F, applyThemeVars } from "./lib/theme";
 import { defaultData, migrate, autoCategorize, autoProcessFixed, repairMisdatedAuto, findPayDeposit, fixedInfo, monthKey, monthKeyOffset, daysInMonthKey, todayISO, netAmount, nextDayOfMonth, effectiveBill, personalView, potSummary } from "./lib/data";
 import { NavBtn } from "./components/common";
 import { pullPendingPayments, saveBackup, inNativeApp, pushSummary, transitTaps, ackTransitTaps } from "./lib/native";
-import { applyWidgetTaps } from "./lib/transit";
+import { applyWidgetTaps, foldTransitExpenses } from "./lib/transit";
 import { autoRecordPayments, isCancelText, dealKey, ledgerBalance, syncMoment } from "./lib/auto-record";
 import { fetchDrops, markApplied } from "./lib/drop";
 import { parseStatement, reconcileStatement, reprojectInstallment } from "./lib/statement";
@@ -318,6 +318,9 @@ function AppInner() {
 
   const persist = useCallback(async (next) => {
     next = autoCategorize(next);   // 정기결제·같은 가맹점은 카테고리를 알아서(2026-11-09, data.js)
+    // 손으로 적은 대중교통 카드 결제는 그 달 대중교통 한 줄로(2026-12-03, lib/transit.js)
+    const folded = foldTransitExpenses(next, monthKey(new Date()));
+    if (folded !== next) { next = folded; setTimeout(() => showToast("대중교통은 말일 대중교통 한 줄에 합쳤어요(달력 그 날에 보여요)"), 1600); }
     setData(next);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); }
     catch { showToast("저장에 실패했어요"); }

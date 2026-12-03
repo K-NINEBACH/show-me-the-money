@@ -36,15 +36,16 @@ export function applyTransitTap(data, dir, ms = Date.now()) {
   const date = `${mKey}-${pad(last)}`;
   const amt = Math.max(0, Number(row?.amount || 0) + fare * dir);
   const days = { ...(row?.rideDays || {}) };
-  if (dir > 0) days[day] = (days[day] || 0) + 1;
+  const won = row?.rideWon ? { ...row.rideWon } : null;   // 요금이 다른 날이 섞였을 때만 있다(foldTransitExpenses)
+  if (dir > 0) { days[day] = (days[day] || 0) + 1; if (won) won[day] = (won[day] ?? 0) + fare; }
   else {
     // 뺄 날: 오늘(그 날)에 있으면 그날, 없으면 가장 최근에 탄 날
     const k = days[day] ? day : Object.keys(days).filter((x) => days[x] > 0).sort().pop();
-    if (k) { days[k] -= 1; if (!days[k]) delete days[k]; }
+    if (k) { days[k] -= 1; if (!days[k]) delete days[k]; if (won && won[k] != null) { won[k] = Math.max(0, won[k] - fare); if (!days[k]) delete won[k]; } }
   }
   let expenses;
   if (row) {
-    expenses = amt > 0 ? data.expenses.map((e) => (e.id === row.id ? { ...e, amount: amt, rides: rides + dir, rideDays: days, date } : e))
+    expenses = amt > 0 ? data.expenses.map((e) => (e.id === row.id ? { ...e, amount: amt, rides: rides + dir, rideDays: days, ...(won ? { rideWon: won } : {}), date } : e))
       : data.expenses.filter((e) => e.id !== row.id);
   } else {
     const cat = (data.categories || []).find((c) => c.name.includes("교통"))?.id || null;
@@ -86,6 +87,42 @@ export function assignRideDay(data, ms) {
   if (!unassignedRides(row)) return null;
   const days = { ...(row.rideDays || {}) };
   days[day] = (days[day] || 0) + 1;
-  const expenses = data.expenses.map((e) => (e.id === row.id ? { ...e, rideDays: days } : e));
+  const won = row.rideWon ? { ...row.rideWon, [day]: (row.rideWon[day] ?? 0) + Number(data.transitFare || 0) } : null;
+  const expenses = data.expenses.map((e) => (e.id === row.id ? { ...e, rideDays: days, ...(won ? { rideWon: won } : {}) } : e));
   return { data: { ...data, expenses }, rides: Number(row.rides) || 0, amount: Number(row.amount) || 0, left: unassignedRides({ ...row, rideDays: days }) };
+}
+
+/*
+  **손으로 적은 대중교통 카드 결제는 그 달 한 줄로**(2026-12-03, 사용자: "출근 말고 다른 일로 1,650원 — 카테고리 대중교통으로
+  저장하니 그냥 일반 카드 사용으로 들어가네"). 후불 교통카드는 말일에 한꺼번에 청구되고 카드사 합계 문자가 그 줄을 바꾸므로,
+  따로 두면 합계 문자가 온 뒤 두 번 잡힌다. 이번 달 · 손으로 적은(auto·명세서 아님) · 대중교통 줄과 같은 카드 · 같은 카테고리면
+  그 줄에 금액·횟수·그 날을 더하고 따로 적은 기록은 뺀다. 같은 카드 안에서 옮기는 것이라 카드값(bill)은 그대로.
+  그 날 금액은 `rideWon`({날짜: 원})에 적는다 — 요금이 다른 날(1,650)도 달력이 맞는 금액을 보인다.
+*/
+export function foldTransitExpenses(data, mKey) {
+  if (!(Number(data.transitFare) > 0)) return data;
+  const row = (data.expenses || []).find((e) => e.linkedTransitMonth === mKey);
+  const cardId = transitCardId(data, mKey);
+  const catId = row?.categoryId || (data.categories || []).find((c) => String(c.name).includes("대중교통"))?.id;
+  if (!catId || !cardId) return data;
+  const hit = (e) => !e.linkedTransitMonth && !e.auto && !e.fromStatement && !e.isReceivable && !e.linkedMonthly
+    && (e.paymentMethod || "cash") === "card" && e.cardId === cardId && e.categoryId === catId
+    && String(e.date || "").slice(0, 7) === mKey && Number(e.amount) > 0;
+  const moving = (data.expenses || []).filter(hit);
+  if (!moving.length) return data;
+  const fare = Number(data.transitFare);
+  const days = { ...(row?.rideDays || {}) };
+  const won = { ...(row?.rideWon || {}) };
+  // 예전 누름(rideWon 없던 날)은 요금 × 횟수로 채워 두고 더한다
+  for (const k of Object.keys(days)) if (won[k] == null) won[k] = days[k] * fare;
+  let add = 0;
+  for (const e of moving) { days[e.date] = (days[e.date] || 0) + 1; won[e.date] = (won[e.date] || 0) + Number(e.amount); add += Number(e.amount); }
+  const last = new Date(Number(mKey.slice(0, 4)), Number(mKey.slice(5, 7)), 0).getDate();
+  const date = `${mKey}-${String(last).padStart(2, "0")}`;
+  const ids = new Set(moving.map((e) => e.id));
+  let expenses = data.expenses.filter((e) => !ids.has(e.id));
+  if (row) expenses = expenses.map((e) => (e.id === row.id ? { ...e, amount: Number(e.amount) + add, rides: (Number(e.rides) || 0) + moving.length, rideDays: days, rideWon: won } : e));
+  else expenses = [...expenses, { id: "e" + Date.now() + "t", amount: add, categoryId: catId, date, memo: "대중교통", isReceivable: false, settled: false,
+    repaidAmount: null, paymentMethod: "card", cardId, linkedBalanceId: null, linkedTransitMonth: mKey, rides: moving.length, rideDays: days, rideWon: won }];
+  return { ...data, expenses };
 }

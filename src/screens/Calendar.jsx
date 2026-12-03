@@ -80,6 +80,7 @@ export function CalendarView({ ctx }) {
   const fare = Number(data.transitFare) || 0;
   const monthRides = Object.values((data.expenses || []).find((e) => e.linkedTransitMonth === viewKey)?.rideDays || {}).reduce((a, b) => a + b, 0);
   const selectedRides = selectedDate ? rideOf(selectedDate) : 0;
+  const selectedRideWon = selectedDate ? (Number((data.expenses || []).find((e) => e.linkedTransitMonth === selectedDate.slice(0, 7))?.rideWon?.[selectedDate]) || selectedRides * fare) : 0;
   const ridesUnknown = unassignedRides((data.expenses || []).find((e) => e.linkedTransitMonth === curKey));
   /*
     그 날 탄 횟수 고치기(2026-12-02, 사용자: "오늘 3번 중 2번은 어제 탄 거야, 달력엔 오늘 3번으로 나와").
@@ -205,7 +206,7 @@ export function CalendarView({ ctx }) {
           {(selectedRides > 0 || canEditRides) && (
             <div style={{ ...paperCard(T), display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", marginBottom: 8, color: T.ink, fontSize: 14 }}>
               <Bus size={18} aria-hidden="true" style={{ color: T.gold }} />
-              <span style={{ flex: 1 }}>대중교통 {selectedRides}번{fare && selectedRides ? ` · ${fmtWon(selectedRides * fare)}` : ""}
+              <span style={{ flex: 1 }}>대중교통 {selectedRides}번{selectedRides && selectedRideWon ? ` · ${fmtWon(selectedRideWon)}` : ""}
                 <span style={{ display: "block", color: T.inkMuted, fontSize: 12 }}>말일 카드값에{canEditRides && ridesUnknown ? ` · 날짜 모르는 ${ridesUnknown}번 — +는 그걸 이 날로 옮겨요` : ""}</span></span>
               {canEditRides && (<>
                 <button type="button" onClick={() => ridesOn(-1)} disabled={!selectedRides} aria-label="이 날 대중교통 한 번 빼기"
