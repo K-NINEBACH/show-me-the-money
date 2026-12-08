@@ -218,7 +218,7 @@ function AppInner() {
     const fresh = inbox.filter((i) => !i.checked);
     const heldBefore = inbox.filter((i) => i.checked);
     // 보류된 것도 넘긴다 — 자동으로 넣지는 않고, 결제·취소 짝을 맞출 때만 쓴다
-    const { next, registered, leftover, dropped, undone, skipped, synced, settled, transits, ignored, dupPaid, alreadyBilled, otherAcct } = autoRecordPayments(data, fresh, heldBefore);
+    const { next, registered, leftover, dropped, undone, skipped, synced, settled, transits, ignored, dupPaid, alreadyBilled, otherAcct } = autoRecordPayments(dataRef.current || data, fresh, heldBefore);   // 다시 그려지기 전에 다른 길이 먼저 저장했을 수 있다 — 가장 최근 저장본 위에서(2026-12-08)
     // 새로 온 것도, 치울 짝도 없으면 아무 상태도 안 바꾼다 — 안 그러면 이 효과가 끝없이 돈다
     if (fresh.length === 0 && dropped.length === 0) return;
     const keep = new Set(leftover);
@@ -321,6 +321,12 @@ function AppInner() {
     // 손으로 적은 대중교통 카드 결제는 그 달 대중교통 한 줄로(2026-12-03, lib/transit.js)
     const folded = foldTransitExpenses(next, monthKey(new Date()));
     if (folded !== next) { next = folded; setTimeout(() => showToast("대중교통은 말일 대중교통 한 줄에 합쳤어요(달력 그 날에 보여요)"), 1600); }
+    /*
+      **저장하는 즉시 dataRef도 바꾼다**(2026-12-08 — KFC 21,500원이 최근 결제 알림엔 '자동 기록함'인데 내역에 없었다). 앱으로 돌아오는 순간
+      알림 넣기와 위젯 대중교통 넣기가 같이 돈다. dataRef는 다시 그려질 때만 바뀌어서, 뒤의 것이 알림을 넣기 전 데이터에 누름을 더해
+      저장하며 방금 넣은 결제를 덮어 지웠다(카드값도 같이 되돌아감).
+    */
+    dataRef.current = next;
     setData(next);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); }
     catch { showToast("저장에 실패했어요"); }
