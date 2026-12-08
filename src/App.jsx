@@ -322,7 +322,7 @@ function AppInner() {
     const folded = foldTransitExpenses(next, monthKey(new Date()));
     if (folded !== next) { next = folded; setTimeout(() => showToast("대중교통은 말일 대중교통 한 줄에 합쳤어요(달력 그 날에 보여요)"), 1600); }
     /*
-      **저장하는 즉시 dataRef도 바꾼다**(2026-12-08 — KFC 21,500원이 최근 결제 알림엔 '자동 기록함'인데 내역에 없었다). 앱으로 돌아오는 순간
+      **저장하는 즉시 dataRef도 바꾼다**(2026-12-08 — 카드 결제 한 건이 최근 결제 알림엔 '자동 기록함'인데 내역에 없었다). 앱으로 돌아오는 순간
       알림 넣기와 위젯 대중교통 넣기가 같이 돈다. dataRef는 다시 그려질 때만 바뀌어서, 뒤의 것이 알림을 넣기 전 데이터에 누름을 더해
       저장하며 방금 넣은 결제를 덮어 지웠다(카드값도 같이 되돌아감).
     */
