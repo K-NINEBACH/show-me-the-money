@@ -347,6 +347,7 @@ function InstallmentForm({ ctx }) {
   const [fixedCatId, setFixedCatId] = useState("");
   const [overrideEditId, setOverrideEditId] = useState(null);
   const [overrideInput, setOverrideInput] = useState("");
+  const [nameInput, setNameInput] = useState("");
   const [sortKey, setSortKey] = useState("amountDesc");
   const [reassignEditId, setReassignEditId] = useState(null);
   const [listOpen, setListOpen] = useState(false);
@@ -394,6 +395,15 @@ function InstallmentForm({ ctx }) {
     setOverrideEditId(null); setOverrideInput("");
     showToast(onward ? "이번 달부터 금액을 바꿨어요(지난달까지는 그대로)" : "이번 달 금액만 바꿨어요");
   };
+  // 이름 바꾸기(2026-12-21, "K9 할부 이름 바꾸고 싶은데 수정을 눌러도 안 된다") — 연필이 금액만 열었다
+  const saveName = (f) => {
+    const nm = nameInput.trim();
+    if (!nm) return showToast("이름을 입력해주세요");
+    if (nm === f.name) { setOverrideEditId(null); return; }
+    persist({ ...data, fixedExpenses: data.fixedExpenses.map((x) => (x.id === f.id ? { ...x, name: nm } : x)) });
+    setOverrideEditId(null); setOverrideInput("");
+    showToast("이름을 바꿨어요");
+  };
   const setFixedCat = (f, id) => {
     persist({ ...data, fixedExpenses: data.fixedExpenses.map((x) => (x.id === f.id ? { ...x, categoryId: id || null } : x)) });
     showToast("카테고리를 바꿨어요");
@@ -432,8 +442,8 @@ function InstallmentForm({ ctx }) {
                     {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
-                {info.active && (
-                  <button onClick={() => { setOverrideEditId(f.id); setOverrideInput(String(info.amount)); }} aria-label={`${f.name} 이번 달 금액 수정`} style={{ background: "none", border: "none", cursor: "pointer", color: T.gold, width: 40, height: 40, marginInline: -8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, }}><Pencil size={14} aria-hidden="true" /></button>
+                {(
+                  <button onClick={() => { if (overrideEditId === f.id) { setOverrideEditId(null); return; } setOverrideEditId(f.id); setOverrideInput(String(info.amount)); setNameInput(f.name || ""); }} aria-label={`${f.name} 이름·금액 고치기`} aria-expanded={overrideEditId === f.id} style={{ background: "none", border: "none", cursor: "pointer", color: T.gold, width: 40, height: 40, marginInline: -8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, }}><Pencil size={14} aria-hidden="true" /></button>
                 )}
                 <button onClick={() => setReassignEditId(reassignEditId === f.id ? null : f.id)} aria-label={`${f.name} 결제 ${(f.paymentMethod || "cash") === "card" ? "카드" : "통장"} 바꾸기`} aria-expanded={reassignEditId === f.id} style={{ background: "none", border: "none", cursor: "pointer", color: T.good, width: 40, height: 40, marginInline: -8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, }}>
                   {(f.paymentMethod || "cash") === "card" ? <CreditCard size={14} aria-hidden="true" /> : <Wallet size={14} aria-hidden="true" />}
@@ -442,10 +452,17 @@ function InstallmentForm({ ctx }) {
               </div>
               {overrideEditId === f.id && (
                 <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
+                  <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} aria-label="이름" placeholder="이름"
+                    style={{ ...inputSty(T), flex: 1, minWidth: 0 }} />
+                  <button onClick={() => saveName(f)} style={{ ...primaryBtn(T), flex: "none", width: "auto", padding: "0 16px" }}>이름 저장</button>
+                </div>
+              )}
+              {overrideEditId === f.id && info.active && (
+                <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
                   <MoneyInput value={overrideInput} onChange={setOverrideInput} />
                 </div>
               )}
-              {overrideEditId === f.id && (
+              {overrideEditId === f.id && info.active && (
                 <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
                   <button onClick={() => saveOverride(f, true)} style={{ ...primaryBtn(T), flex: 1 }}>이번 달부터 계속</button>
                   <button onClick={() => saveOverride(f, false)} style={{ ...primaryBtn(T), flex: 1, background: "transparent", color: T.cream, border: `1px solid ${T.border}` }}>이번 달만</button>
