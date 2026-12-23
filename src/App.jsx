@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import { Plus, Settings, Home as HomeIcon, BookOpen, Calendar, Stethoscope } from "lucide-react";
 import { STORAGE_KEY, INBOX_KEY, SEEN_KEY, SEEN_DEAL_KEY, ALERT_LOG_KEY } from "./lib/constants";
 import { THEMES, DARK, ThemeContext, F, applyThemeVars } from "./lib/theme";
-import { defaultData, migrate, autoCategorize, autoProcessFixed, repairMisdatedAuto, findPayDeposit, fixedInfo, monthKey, monthKeyOffset, daysInMonthKey, todayISO, netAmount, nextDayOfMonth, effectiveBill, personalView, potSummary } from "./lib/data";
+import { defaultData, migrate, autoCategorize, autoProcessFixed, repairMisdatedAuto, findPayDeposit, fixedInfo, monthKey, monthKeyOffset, daysInMonthKey, todayISO, netAmount, nextDayOfMonth, effectiveBill, personalView, potSummary, aheadQuota } from "./lib/data";
 import { NavBtn } from "./components/common";
 import { pullPendingPayments, saveBackup, inNativeApp, pushSummary, transitTaps, ackTransitTaps } from "./lib/native";
 import { applyWidgetTaps, foldTransitExpenses } from "./lib/transit";
@@ -136,9 +136,8 @@ function AppInner() {
       return [];
     }
   });
-  useEffect(() => {
-    try { localStorage.setItem(INBOX_KEY, JSON.stringify(inbox)); } catch { /* 저장 못 해도 앱은 돈다 */ }
-  }, [inbox]);
+  const saveInbox = (list) => { try { localStorage.setItem(INBOX_KEY, JSON.stringify(list)); } catch { /* 저장 못 해도 앱은 돈다 */ } };
+  useEffect(() => { saveInbox(inbox); }, [inbox]);
   // 알림을 가져오는 타이머는 한 번만 걸려서 inbox를 직접 못 본다 — 최신 값을 여기로
   const inboxRef = useRef(inbox);
   inboxRef.current = inbox;
@@ -180,13 +179,21 @@ function AppInner() {
       logAlerts(twice.map((g) => ({ text: g.text, at: g.at, outcome: "같은 거래가 문자·알림으로 또 와서 무시" })));
       logAlerts(got.map((g) => ({ text: g.text, at: g.at, outcome: "받음" })));
       if (!got.length) return;
-      if (replaced.size) setInbox((prev) => prev.filter((p) => !replaced.has(p.text)));
       /*
         같은 문구는 한 번만. 껍데기가 다시 연결될 때 알림창에 남은 것을 한 번 더
         훑어 넘기는데, 이미 알림함에 있는 걸 또 쌓으면 같은 줄이 늘어난다.
         광고 같은 게 섞여 끝없이 쌓이지 않게 최근 50건만 둔다.
+
+        **받자마자 저장부터 한다**(2026-12-23). 껍데기 큐는 가져오는 순간 비워지고 SEEN_KEY에도 '받음'으로 적혔는데, 알림함은 화면이 다시
+        그려진 뒤에야 저장됐다. 앱으로 돌아온 순간엔 새 웹 버전이 화면을 새로 고치기도 해서(main.jsx), 그 사이면 결제 알림이 양쪽
+        어디에도 안 남고 다시 오지도 않았다.
       */
-      setInbox((prev) => [...prev, ...got.filter((g) => !prev.some((p) => p.text === g.text))].slice(-50));
+      const merge = (prev) => {
+        const kept = replaced.size ? prev.filter((p) => !replaced.has(p.text)) : prev;
+        return [...kept, ...got.filter((g) => !kept.some((p) => p.text === g.text))].slice(-50);
+      };
+      saveInbox(merge(inboxRef.current));
+      setInbox(merge);
     };
     pull();
     window.addEventListener("passbook-native-resume", pull);
@@ -239,7 +246,7 @@ function AppInner() {
         : skip.has(i) ? "이미 적힌 거래라 넘김"
         : other.has(i) ? "등록 안 한 다른 통장(계좌 끝자리가 다름)이라 넘김"
         : dupSet.has(i) ? "이미 반영한 카드값 결제라 넘김"
-        : quiet.has(i) ? "명세서·결제금액 안내라 넘김"
+        : quiet.has(i) ? "돈이 움직인 게 아닌 안내(명세서·결제 예정·혜택)라 넘김"
         : paidOf.has(i) ? `카드값 ${paidOf.get(i).instOnly ? "지난달 할부 몫" : paidOf.get(i).partial ? "일부" : "전액"} 결제 확인 → ${paidOf.get(i).card} ${Number(paidOf.get(i).before).toLocaleString("ko-KR")}원 → ${Number(paidOf.get(i).after).toLocaleString("ko-KR")}원${paidOf.get(i).fixedNote ? ` · ${paidOf.get(i).fixedNote.name} ${paidOf.get(i).fixedNote.after.toLocaleString("ko-KR")}원으로(남은 회차 다시 계산)` : ""}${Math.abs(paidOf.get(i).gap || 0) >= 1000 ? ` · 앱이 알던 것보다 ${won(paidOf.get(i).gap)}` : ""}`
         : transitOf.has(i) ? `${transitOf.get(i).month}월 대중교통 합계 반영${transitOf.get(i).paid ? " · 이미 낸 카드값이라 카드값은 그대로" : ""}`
         : isCancelText(i.text) ? "취소 → 기록 되돌림"
@@ -247,8 +254,10 @@ function AppInner() {
         : "자동 기록함")
         + (syncOf.has(i) ? ` · 잔액을 은행과 맞춤(${won(syncOf.get(i).diff)})` : ""),
     })));
-    // 판단이 끝난 것만 남기고 표시해 둔다 — 넣은 것과 짝이 맞아 치운 것은 목록에서 빠진다
-    setInbox(inbox.filter((i) => !gone.has(i) && (i.checked || keep.has(i))).map((i) => (i.checked ? i : { ...i, checked: true })));
+    // 판단이 끝난 것만 남기고 표시해 둔다 — 넣은 것과 짝이 맞아 치운 것은 목록에서 빠진다.
+    // 그 사이 새로 온 알림(이번에 판단하지 않은 것)은 그대로 둔다 — 예전엔 이 줄이 통째로 덮어써서 지울 수 있었다(2026-12-23)
+    const judged = new Set(fresh);
+    setInbox((prev) => prev.filter((i) => !gone.has(i) && (!judged.has(i) || keep.has(i))).map((i) => (judged.has(i) ? { ...i, checked: true } : i)));
     const msgs = [];
     // 통장 입출금을 '결제'라고 부르면 안 된다 — 여유에 들어가는 것과 잔액만 바뀌는 것은 다르다
     const moves = registered.filter((x) => x.type === "in" || x.type === "out").length;
@@ -277,6 +286,7 @@ function AppInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inbox, data]);
   const [toast, setToast] = useState("");
+  const [loadError, setLoadError] = useState(null);
   const [, forceTick] = useState(0);
 
   // PWA로 설치해서 쓰면 화면을 껐다 켜거나 다른 앱 갔다 와도 이 탭이 메모리에 그대로
@@ -284,8 +294,18 @@ function AppInner() {
   // 시점에 멈춰있어서, 자정을 넘겨서 돌아오면 "오늘 지출"이나 며칠차 표시가 어제
   // 기준으로 그대로 보이고, 달까지 바뀌었으면 월마감 화면도 안 뜸. 다시 화면을 볼 때
   // 강제로 한 번 더 렌더링해서 날짜 관련 값들이 항상 최신으로 다시 계산되게 함.
+  //
+  // **자동이체일 처리도 여기서 한 번 더 한다**(2026-12-23). 예전엔 앱을 새로 켤 때만 했는데, 이 앱은 며칠씩 메모리에 떠 있다가 돌아오기만
+  // 해서 자동이체일이 지나도 '출금처리 안 함'으로 남았다.
   useEffect(() => {
-    const onWake = () => { if (document.visibilityState === "visible") forceTick((n) => n + 1); };
+    const onWake = () => {
+      if (document.visibilityState !== "visible") return;
+      forceTick((n) => n + 1);
+      const d = dataRef.current;
+      if (!d?.onboarded) return;
+      const next = autoProcessFixed(d);
+      if (next !== d) persist(next);
+    };
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("focus", onWake);
     return () => {
@@ -311,8 +331,13 @@ function AppInner() {
           }
           if (repaired.count) setTimeout(() => showToast(`날짜가 잘못 들어간 자동 기록 ${repaired.count}건을 바로잡았어요`), 600);
         } else setData(defaultData());
-      } catch { setData(defaultData()); }
-      finally { setLoaded(true); }
+      } catch (e) {
+        /*
+          **읽다가 문제가 생기면 멈춘다**(2026-12-23). 예전엔 빈 가계부로 시작했다 — 그 상태로 무엇이든 저장되면 휴대폰에 있던 진짜 기록
+          위에 덮어써지고, 벗어날 때 그날 백업까지 빈 것으로 바뀐다. 이제 기록은 그대로 두고 ErrorBoundary가 되돌리는 길을 보여 준다.
+        */
+        setLoadError(e || new Error("기록을 읽지 못함"));
+      } finally { setLoaded(true); }
     })();
   }, []);
 
@@ -657,8 +682,7 @@ function AppInner() {
       if (!taps.length || !dataRef.current) return;
       const r = applyWidgetTaps(dataRef.current, taps);
       if (r) {
-        persist(r.data);
-        dataRef.current = r.data;
+        persist(r.data);   // dataRef도 persist가 바꾼다 — 여기서 또 넣으면 카테고리·대중교통 정리 전 것으로 되돌아간다
         if (r.count) showToast(`위젯에서 누른 대중교통 ${r.count}번을 넣었어요`);
       }
       ackTransitTaps(Math.max(...taps.map(Number)));
@@ -680,7 +704,8 @@ function AppInner() {
   const showToast = (msg) => {
     clearTimeout(toastTimer.current);
     setToast(msg);
-    toastTimer.current = setTimeout(() => setToast(""), 1800);
+    // 긴 문구는 읽을 만큼 띄운다(2026-12-23) — 카드값 결제 확인처럼 두세 줄짜리도 1.8초 만에 사라졌다
+    toastTimer.current = setTimeout(() => setToast(""), Math.min(9000, Math.max(1800, 900 + String(msg).length * 55)));
   };
 
   const T = (data && THEMES[data.theme]) || THEMES.dark;
@@ -694,7 +719,7 @@ function AppInner() {
     지점이다. 껍데기 앱이 없으면(크롬으로 열었으면) 아무 일도 안 한다.
   */
   useEffect(() => {
-    if (!data) return;
+    if (!data?.onboarded) return;   // 처음 설정 전의 빈 가계부로 그날 백업을 덮어쓰지 않는다(2026-12-23)
     const dump = () => saveBackup(data);
     window.addEventListener("passbook-native-pause", dump);
     const onHide = () => {
@@ -707,6 +732,7 @@ function AppInner() {
     };
   }, [data]);
 
+  if (loadError) throw loadError;
   if (!loaded || !data) {
     return (
       <ThemeContext.Provider value={DARK}>
@@ -1050,6 +1076,7 @@ function AppInner() {
     (2026-11-30 말일: 더 써도 되는 돈 331,605 인데 '남은 하루 몫 260,265'). 이제 남은 하루 몫 = 하루 몫 − 오늘 = canSpend ÷ 남은 날(말일엔 canSpend 그대로).
   */
   const perDay = Math.floor(Math.max(0, canSpend + todaySpent) / daysLeft);
+  const ahead = aheadQuota(canSpend, curKey, dayIntoCycle, cycleLen);   // 위젯·아침 알림이 내일부터 쓸 하루 몫(껍데기 1.18)
   const bankKnown = accountBalance !== 0 || accountTotals.some((a) => a.bankSync);
   /*
     **크기별 위젯(껍데기 1.8)이 보여 줄 식과 상태** — 홈 맨 위(Hero)·'한눈에' 목록과 같은 값이다.
@@ -1108,7 +1135,7 @@ function AppInner() {
     data, pdata, pot, persist, showToast, today, todayStr, curKey, prevKey, cycleLen, dayIntoCycle,
     cycleExpenses, normalSpent, fixedActive, fixedCardActive, fixedSkipped, fixedCardInstallment, fixedCardRecurring, fixedSum, fixedSumAll, cards, cardTotals, cardBillTotal, totalSpentThisMonth, recordedSpent, fixedPaidSum, prevTotalSpent, prevTotalSpentToDate, prevRecordedToDate, reimbursedThisCycle,
     nextKey, monthlyPay, payIn, nextPay, nextFixedCash, nextFixedCard, cardSpentThisCycle, cardInstallThisMonth, cardRecurThisMonth, cardThisMonth, payLeft, payPending,
-    bankLeft, canSpend, cashNow, cashCan, cardDueBeforePay, unpaidFixedCashSum, cashByAccount, cashCardUnknown, cashIncoming, daysLeft, perDay, bankKnown, hasPay, incomes, incomePending, incomePendingSum, incomeNextSum,
+    bankLeft, canSpend, cashNow, cashCan, cardDueBeforePay, unpaidFixedCashSum, cashByAccount, cashCardUnknown, cashIncoming, payAccountOf, daysLeft, perDay, bankKnown, hasPay, incomes, incomePending, incomePendingSum, incomeNextSum,
     spent, remaining, budgetRatio, receivables, accounts, accountTotals, accountBalance, spendingGoal, hasGoal, unpaidFixed, unpaidFixedSum, processedSpent, realRemaining, realBudgetRatio, todaySpent,
     pendingText, clearPendingText: () => setPendingText(null),
     // 번호가 아니라 알림 자체(문구+받은 시각)로 지운다 — 목록은 15초마다 늘고 자동 처리로
@@ -1128,7 +1155,7 @@ function AppInner() {
   return (
     <ThemeContext.Provider value={T}>
       <div style={S.appShell}>
-        <NativeSummary s={{ canSpend, perDay, daysLeft, payLeft, bankLeft, hasPay, bankKnown, month: Number(nextKey.slice(5, 7)), due, ...widgetEq, ...spentSummary }} />
+        <NativeSummary s={{ canSpend, perDay, daysLeft, payLeft, bankLeft, hasPay, bankKnown, month: Number(nextKey.slice(5, 7)), due, ahead, ...widgetEq, ...spentSummary }} />
         <main style={S.screen}>
           {tab === "home" && <HomeView ctx={ctx} />}
           {tab === "add" && <AddView ctx={ctx} />}

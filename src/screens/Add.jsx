@@ -1,6 +1,6 @@
 // Record tab: log an expense (card/cash/installment), or manage a fixed
 // expense (subscriptions, installments) via InstallmentForm.
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CreditCard, Wallet, Repeat, ClipboardPaste, Check, Pencil, X } from "lucide-react";
 import { useTheme, F, inputSty, primaryBtn } from "../lib/theme";
 import { fmtWon, todayISO, parsePaymentText, sortFixedList, fixedInfo, createdTime, changeFixedAmountFrom, usedColors, nextFreeColor } from "../lib/data";
@@ -54,6 +54,14 @@ export function AddView({ ctx }) {
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState(defaults.categoryId);
   const [date, setDate] = useState(todayISO());
+  // 이 탭을 켜 둔 채 하루가 지나면 날짜 칸도 오늘로 넘긴다(2026-12-23) — 어제 날짜로 들어갔다. 사람이 고른 다른 날짜는 그대로
+  const dayRef = useRef(ctx.todayStr);
+  useEffect(() => {
+    const was = dayRef.current;
+    if (was === ctx.todayStr) return;
+    dayRef.current = ctx.todayStr;
+    setDate((d) => (d === was ? ctx.todayStr : d));
+  }, [ctx.todayStr]);
   const [memo, setMemo] = useState("");
   const [cardId, setCardId] = useState(defaults.cardId);
   const [accountId, setAccountId] = useState(defaults.accountId);

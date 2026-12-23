@@ -69,8 +69,14 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
             (if (plus) "+" else "−") + Summary.won(Math.abs(n))
 
         private fun draw(ctx: Context, manager: AppWidgetManager, id: Int, kind: String) {
+            try { manager.updateAppWidget(id, views(ctx, manager, id, kind)) } catch (e: Exception) { /* 못 그려도 앱은 돈다 */ }
+        }
+
+        /* 위젯 그림 — 시험판의 미리보기 화면(src/debug)도 이걸 그대로 쓴다 */
+        internal fun views(ctx: Context, manager: AppWidgetManager, id: Int, kind: String): RemoteViews {
             val v = RemoteViews(ctx.packageName, layoutOf(kind))
-            val s: JSONObject? = Summary.read(ctx)
+            val s: JSONObject? = Summary.current(ctx)   // 저장된 날이 지났으면 오늘 기준으로(1.18)
+            val rolled = Summary.rolled(s)
             val hasBar = kind == "22" || kind == "52" || kind == "54"
             val hasToday = kind == "52" || kind == "54"
             val hasPill = kind == "52" || kind == "54"
@@ -85,15 +91,13 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
                     v.setTextViewText(R.id.w_today_r, "")
                 } else draw52(ctx, manager, id, v, s)
                 click(ctx, v)
-                try { manager.updateAppWidget(id, v) } catch (e: Exception) { }
-                return
+                return v
             }
 
             if (s != null && Summary.spentFocus(s)) {
                 drawSpent(ctx, v, s, kind, hasBar, hasToday, hasPill, hasSub, rowCount)
                 click(ctx, v)
-                try { manager.updateAppWidget(id, v) } catch (e: Exception) { }
-                return
+                return v
             }
 
             if (s == null || !s.optBoolean("hasPay", false)) {
@@ -107,8 +111,7 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
                 if (hasBar) { v.setViewVisibility(R.id.w_bar_ok, View.GONE); v.setViewVisibility(R.id.w_bar_over, View.GONE) }
                 for (i in 1..rowCount) v.setViewVisibility(rowId(i), View.GONE)
                 click(ctx, v)
-                try { manager.updateAppWidget(id, v) } catch (e: Exception) { }
-                return
+                return v
             }
 
             val can = s.optLong("canSpend", 0L)
@@ -120,30 +123,30 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
             val over = per > 0 && today > per
             val state = s.optString("state", if (short) "danger" else "good")
             val color = when (state) { "danger" -> DANGER; "warn" -> WARN; else -> GOOD }
-            val head = s.optString("head", "")
+            val head = if (rolled) "앱을 열면 새 달로" else s.optString("head", "")
 
-            v.setTextViewText(R.id.w_title, if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈")
+            v.setTextViewText(R.id.w_title, if (rolled) "${Summary.savedMonth(s)} 말 기준 남은 돈" else if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈")
             v.setTextViewText(R.id.w_amount, (if (short) "-" else "") + Summary.won(Math.abs(can)))
             v.setTextColor(R.id.w_amount, if (short) DANGER else 0xFF1D241C.toInt()) // 1.17: 5×2처럼 큰 숫자는 짙은 글자, 모자랄 때만 빨강
-            v.setTextViewText(R.id.w_per, if (short) "" else "하루 ${Summary.won(per)}")
+            v.setTextViewText(R.id.w_per, if (short || rolled) "" else "하루 ${Summary.won(per)}")
 
             // 아래 작은 줄 — 말일까지 N일 · (낡았으면 N일 전 기준) · 결제일이 일주일 안이면 "10/12(내일) … 나가요"
             if (hasSub) {
                 val due = Summary.dueLineOrNull(ctx)?.let { " · $it" } ?: ""
-                v.setTextViewText(R.id.w_sub, "말일까지 ${left}일${Summary.staleTag(ctx)}$due")
+                v.setTextViewText(R.id.w_sub, (if (rolled) "앱을 열면 새 달 숫자로 바뀌어요" else "말일까지 ${left}일${Summary.staleTag(ctx)}") + due)
             }
 
             if (hasToday) {
                 v.setTextViewText(
                     R.id.w_today,
-                    if (!hasEq) "" else if (per <= 0) "오늘 ${Summary.won(today)} · 오늘 쓸 몫이 없어요"
+                    if (!hasEq || rolled) "" else if (per <= 0) "오늘 ${Summary.won(today)} · 오늘 쓸 몫이 없어요"
                     else "오늘 ${Summary.won(today)} / 하루 몫 ${Summary.won(per)} · " +
                         (if (over) "${Summary.won(today - per)} 더 썼어요" else "${Summary.won(per - today)} 남았어요"),
                 )
                 v.setTextColor(R.id.w_today, MUTED)
             }
             if (hasBar) {
-                val show = hasEq && per > 0
+                val show = hasEq && per > 0 && !rolled
                 val pct = if (per > 0) Math.min(100L, today * 100 / per).toInt() else 0
                 v.setViewVisibility(R.id.w_bar_ok, if (show && !over) View.VISIBLE else View.GONE)
                 v.setViewVisibility(R.id.w_bar_over, if (show && over) View.VISIBLE else View.GONE)
@@ -186,7 +189,7 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
             }
 
             click(ctx, v)
-            try { manager.updateAppWidget(id, v) } catch (e: Exception) { /* 못 그려도 앱은 돈다 */ }
+            return v
         }
 
         /*
@@ -278,12 +281,13 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
             val short = can < 0
             val over = per > 0 && today > per
             val state = s.optString("state", if (short) "danger" else "good")
-            v.setTextViewText(R.id.w_title, (if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈") + Summary.staleTag(ctx))
+            val rolled = Summary.rolled(s)
+            v.setTextViewText(R.id.w_title, if (rolled) "${Summary.savedMonth(s)} 말 기준 남은 돈" else (if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈") + Summary.staleTag(ctx))
             v.setTextViewText(R.id.w_amount, (if (short) "-" else "") + Summary.won(Math.abs(can)))
             v.setTextColor(R.id.w_amount, if (short) DANGER else INK2)
 
-            val pill = if (over) "오늘 ${Summary.won(today - per)} 더 썼어요" else s.optString("head", "")
-            val pillState = if (over) "danger" else state
+            val pill = if (rolled) "앱을 열면 새 달 숫자로 바뀌어요" else if (over) "오늘 ${Summary.won(today - per)} 더 썼어요" else s.optString("head", "")
+            val pillState = if (rolled) "warn" else if (over) "danger" else state
             v.setViewVisibility(R.id.w_pill, if (pill.isEmpty()) View.GONE else View.VISIBLE)
             v.setTextViewText(R.id.w_status, pill.removeSuffix("!"))
             v.setTextColor(R.id.w_status, when (pillState) { "danger" -> RED2; "warn" -> WARN; else -> GOOD })
@@ -302,13 +306,13 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_week, View.VISIBLE)
             } else v.setViewVisibility(R.id.w_week, View.GONE)
 
-            val show = per > 0
+            val show = per > 0 && !rolled
             val pct = if (per > 0) Math.min(100L, today * 100 / per).toInt() else 0
             v.setViewVisibility(R.id.w_bar_ok, if (show && !over) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.w_bar_over, if (show && over) View.VISIBLE else View.GONE)
             v.setProgressBar(R.id.w_bar_ok, 100, pct, false)
             v.setTextViewText(R.id.w_today, "오늘 " + Summary.won(today))
-            v.setTextViewText(R.id.w_today_r, if (per > 0) "하루 몫 " + Summary.won(per) else "오늘 쓸 몫이 없어요")
+            v.setTextViewText(R.id.w_today_r, if (rolled) "" else if (per > 0) "하루 몫 " + Summary.won(per) else "오늘 쓸 몫이 없어요")
 
             // 오른쪽 네 줄
             val bal = if (s.has("bal")) s.optLong("bal", 0L) else s.optLong("bank", 0L)
@@ -333,7 +337,12 @@ open class SizedWidget(private val kind: String) : AppWidgetProvider() {
             val tr = s.optJSONObject("transit")
             if (tr != null && tr.optLong("fare", 0L) > 0) {
                 val (rides, amount) = TransitTaps.monthNow(ctx, tr)
-                setRow(v, 4, "대중교통 " + rides + "번", Summary.won(amount), INK2)
+                /*
+                  **'몇 번'이 안 잘리는 자리에**(1.18). 예전엔 왼쪽이 '대중교통 12번', 오른쪽이 금액이라 금액이 다섯 자리가 되자 단추까지 셋이
+                  자리를 다 먹어 왼쪽(줄어드는 칸)이 통째로 사라졌다. 횟수를 줄어들지 않는 오른쪽에 두고, 금액은 자리가 남을 때만 왼쪽에 붙인다.
+                */
+                val wide = (try { manager.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) } catch (e: Exception) { 0 } ?: 0) >= 440
+                setRow(v, 4, if (wide) "대중교통 " + Summary.won(amount) else "교통", rides.toString() + "번", INK2)
                 v.setViewVisibility(R.id.r4_btn, View.VISIBLE)
                 v.setOnClickPendingIntent(R.id.r4_btn, PendingIntent.getBroadcast(ctx, 52,
                     Intent(TransitTaps.ACTION).setClass(ctx, TransitTaps.Receiver::class.java),

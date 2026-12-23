@@ -41,7 +41,7 @@ class SummaryWidget : AppWidgetProvider() {
 
         private fun draw(ctx: Context, manager: AppWidgetManager, id: Int) {
             val v = RemoteViews(ctx.packageName, R.layout.widget_summary)
-            val s = Summary.read(ctx)
+            val s = Summary.current(ctx)   // 저장된 날이 지났으면 오늘 기준으로(1.18)
             if (s != null && Summary.spentFocus(s)) {
                 // '쓴 돈' 중심 폰(1.13): 이번 달 쓴 돈 크게, 아래엔 지난달 비교 · 더 써도 되는 돈
                 v.setTextViewText(R.id.widget_title, Summary.spentTitle(s))
@@ -56,7 +56,7 @@ class SummaryWidget : AppWidgetProvider() {
             } else {
                 val can = s.optLong("canSpend", 0L)
                 val short = can < 0
-                v.setTextViewText(R.id.widget_title, if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈")
+                v.setTextViewText(R.id.widget_title, if (Summary.rolled(s)) "${Summary.savedMonth(s)} 말 기준 남은 돈" else if (short) "월급 들어와도 모자라는 돈" else "이번 달 더 써도 되는 돈")
                 v.setTextViewText(R.id.widget_amount, (if (short) "-" else "") + Summary.won(if (short) -can else can))
                 v.setTextColor(R.id.widget_amount, if (short) 0xFFE25C5C.toInt() else 0xFFF2E8D5.toInt())
                 // 아래 한 줄엔 하루 몫·남은 날, 결제일이 일주일 안이면 "10/12(3일 뒤) … 나가요"까지 붙는다(1.4)

@@ -68,6 +68,9 @@ class PaymentListener : NotificationListenerService() {
 
     private fun collect(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
+        // 우리가 띄운 아침 알림("… 카드 앱 '결제 예정 금액'과 맞춰 보세요")엔 금액과 '결제'가 다 있어서 결제 알림으로 담겼고,
+        // 진단 목록엔 '결제로 안 봄'이 날마다 빨갛게 쌓였다(1.18)
+        if (pkg == packageName) return
         val n = sbn.notification ?: return
         val extras = n.extras ?: return
 
@@ -76,13 +79,13 @@ class PaymentListener : NotificationListenerService() {
 
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
 
-        for (body in bodiesOf(extras)) {
+        for ((body, at) in bodiesOf(extras, sbn.postTime)) {
             val joined = listOf(title, body).filter { it.isNotBlank() }.joinToString(" ")
             if (joined.isBlank()) continue
             val ok = looksLikePayment(pkg, joined)
             // 금액이 든 알림은 담든 안 담든 기록을 남긴다 — "왜 안 들어왔지"를 볼 수 있게
-            if (MONEY.containsMatchIn(joined)) PaymentQueue.log(applicationContext, pkg, joined, ok)
-            if (ok) PaymentQueue.push(applicationContext, pkg, joined)
+            if (MONEY.containsMatchIn(joined)) PaymentQueue.log(applicationContext, pkg, joined, ok, at)
+            if (ok) PaymentQueue.push(applicationContext, pkg, joined, at)
         }
     }
 
@@ -94,15 +97,19 @@ class PaymentListener : NotificationListenerService() {
       제목·본문 한 줄만 읽어서 묶인 문자 중 최신 것 말고는 못 볼 수 있었다 —
       특히 리스너가 끊겼다가 다시 이어져 알림창을 훑을 때. 같은 문구를 두 번 담는
       건 PaymentQueue와 웹이 걸러낸다.
+
+      **언제 온 것인지도 같이 돌려준다**(1.18). 날짜가 안 적힌 문자(자동납부)는 웹이 받은 시각으로 날짜를 정하는데, 예전엔
+      '담은 시각'을 넘겨서 다음 날 알림창을 다시 훑으면 다음 날 쓴 돈이 됐다.
     */
     @Suppress("DEPRECATION")
-    private fun bodiesOf(extras: Bundle): List<String> {
-        val out = mutableListOf<String>()
+    private fun bodiesOf(extras: Bundle, posted: Long): List<Pair<String, Long>> {
+        val out = mutableListOf<Pair<String, Long>>()
         val msgs = try { extras.getParcelableArray("android.messages") } catch (e: Exception) { null }
         if (msgs != null) {
             for (m in msgs) {
-                val t = (m as? Bundle)?.getCharSequence("text")?.toString()
-                if (!t.isNullOrBlank()) out.add(t)
+                val b = m as? Bundle ?: continue
+                val t = b.getCharSequence("text")?.toString()
+                if (!t.isNullOrBlank()) out.add(t to (b.getLong("time", 0L).takeIf { it > 0 } ?: posted))
             }
         }
         if (out.isEmpty()) {
@@ -110,7 +117,7 @@ class PaymentListener : NotificationListenerService() {
             val big = extras.getCharSequence("android.bigText")?.toString().orEmpty()
             // 긴 본문이 있으면 그쪽이 원문에 가깝다 — 짧은 text는 잘려 있곤 하다
             val body = if (big.isNotBlank()) big else text
-            if (body.isNotBlank()) out.add(body)
+            if (body.isNotBlank()) out.add(body to posted)
         }
         return out
     }

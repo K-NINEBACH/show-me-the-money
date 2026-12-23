@@ -55,6 +55,13 @@ const INFO_NOTICE = /결제\s*금액|결제\s*예정|명세서|청구\s*금액|�
 /* 내 달라는 안내 — 돈이 나간 게 아니다(2026-11-26) */
 const PAY_REQUEST = /납부\s*(?:해\s*)?(?:주세요|주십시오|주시기|바랍니다)|납부\s*(?:요청|기한|하실|하셔야)|납부할\s*금액|출금\s*(?:될\s*)?예정|미납|연체/;
 
+/*
+  혜택 안내 — "12,000원 할인혜택"처럼 금액은 있는데 돈이 움직인 말이 하나도 없는 것(2026-12-23). 카드 앱 알림은 금액만 있어도 담기는데,
+  어느 규칙에도 안 걸려서 알림함에 남아 사람이 버려야 했다. 결제·취소·이체 말이 하나라도 있으면 여기서 거르지 않는다.
+*/
+const BENEFIT = /할인|혜택|쿠폰|이벤트|적립|포인트|캐시백|마일리지|당첨|경품/;
+const MOVED = /승인|결제|출금|입금|이체|취소|환불|사용|매출|납부|송금|인출|충전/;
+
 /* 대중교통 한 달 합계 "08월 버스+지하철 이용금액은 총 48,600원" */
 const TRANSIT_TOTAL = /(\d{1,2})\s*월\s*(?:버스|지하철|대중교통)[^\d]{0,12}?이용\s*금액은?\s*총?\s*([\d,]+)\s*원/;
 
@@ -439,7 +446,9 @@ function reconcileBalance(entries, { amount, dir, bDate, bKey, accountId, firstA
     // 다른 통장으로 옮기는 건 앱이 통장을 짐작한 기록만 — 카드값 '결제하기'(첫 통장에 적는다).
     // 손으로 적은 지출의 출금까지 옮기면 우연히 같은 금액인 다른 통장 거래에 끌려간다.
     list.find((b) => open(b) && !b.transferId && b.date === bDate && /카드값 결제$/.test(String(b.memo || ""))) ||
-    list.find((b) => open(b) && !b.transferId && b.linkedFixedId && String(b.date).slice(0, 7) === bKey && acctOf(b) === accountId);
+    list.find((b) => open(b) && !b.transferId && b.linkedFixedId && String(b.date).slice(0, 7) === bKey && acctOf(b) === accountId) ||
+    // 대신 내준 돈을 돌려받아 '받은 금액 확인'을 먼저 누른 것(2026-12-23) — 앱은 첫 통장·누른 날로 짐작해 적으므로 통장·날짜가 달라도 일주일 안이면 그 돈이다
+    list.find((b) => open(b) && !b.transferId && /대리결제 정산$/.test(String(b.memo || "")) && Math.abs(new Date(`${b.date}T12:00:00`) - new Date(`${bDate}T12:00:00`)) <= 7 * 864e5);
   if (!hit) return null;
   const fixed = hit.transferId ? { bankConfirmed: true } : { date: bDate, accountId, bankConfirmed: true };
   return list.map((b) => (b.id === hit.id ? { ...b, ...fixed } : b));
@@ -761,6 +770,12 @@ export function autoRecordPayments(data, items, held = []) {
   const accounts0 = accounts;
   const synced = [];
   let seq = 0;
+  /*
+    **새 기록 번호는 여기서만 만든다**(2026-12-23). 예전엔 자리마다 '지금 시각 + 지금까지 넣은 건수'였는데, 대중교통 합계 줄은 건수에
+    안 들어가서 바로 다음 결제와 **번호가 같아졌다** — 하나를 지우거나 고치면 둘이 같이 바뀐다. 만들 때마다 하나씩 올린다.
+  */
+  let made = 0;
+  const newId = (prefix) => prefix + (Date.now() + made++);
 
   /*
     **은행 알림의 잔액으로 통장 잔액을 맞춘다**(2026-09-13).
@@ -1040,6 +1055,10 @@ export function autoRecordPayments(data, items, held = []) {
       ignored.push(item);
       continue;
     }
+    if (BENEFIT.test(text) && !MOVED.test(text)) {
+      ignored.push(item);
+      continue;
+    }
 
     /*
       2) 대중교통 한 달 합계("08월 버스+지하철 이용금액은 총 48,600원") — 후불교통은 건마다 알림이
@@ -1079,7 +1098,7 @@ export function autoRecordPayments(data, items, held = []) {
         else {
           const last = new Date(y, mo, 0).getDate();
           const cat = (data.categories || []).find((c) => /교통/.test(c.name))?.id || null;
-          expenses = [...expenses, { id: "e" + (Date.now() + registered.length), amount: total, categoryId: cat, date: `${tKey}-${String(last).padStart(2, "0")}`,
+          expenses = [...expenses, { id: newId("e"), amount: total, categoryId: cat, date: `${tKey}-${String(last).padStart(2, "0")}`,
             memo: "대중교통", paymentMethod: "card", cardId: card.id, linkedBalanceId: null, linkedTransitMonth: tKey, auto: true }];
         }
         transits.push({ item, card: card.name, month: mo, total, delta: 0, paid: true });
@@ -1097,7 +1116,7 @@ export function autoRecordPayments(data, items, held = []) {
       } else {
         const last = new Date(y, mo, 0).getDate();
         const cat = (data.categories || []).find((c) => /교통/.test(c.name))?.id || null;
-        expenses = [...expenses, { id: "e" + (Date.now() + registered.length), amount: total, categoryId: cat, date: `${tKey}-${String(last).padStart(2, "0")}`,
+        expenses = [...expenses, { id: newId("e"), amount: total, categoryId: cat, date: `${tKey}-${String(last).padStart(2, "0")}`,
           memo: "대중교통", paymentMethod: "card", cardId: card.id, linkedBalanceId: null, linkedTransitMonth: tKey, auto: true }];
         cards = cards.map((c) => (c.id === card.id ? { ...c, bill: Number(c.bill || 0) + total } : c));
       }
@@ -1263,7 +1282,7 @@ export function autoRecordPayments(data, items, held = []) {
       let hitKey = bKey;
       if (!hitOut && prepay) { hitOut = prepay.cand; hitKey = prepay.nk; }   // 위에서 가려 둔 '다음 달 몫 미리'
 
-      const entryId = "b" + (Date.now() + registered.length);
+      const entryId = newId("b");
       const incHit = dir === "in" ? markIncome(amount, bKey, entryId) : null;
       const entry = {
         id: entryId,
@@ -1319,7 +1338,7 @@ export function autoRecordPayments(data, items, held = []) {
       const monthly = Math.floor(amount / months);
       const first = amount - monthly * (months - 1);
       const inst = {
-        id: "f" + (Date.now() + registered.length),
+        id: newId("f"),
         name: `${r.merchant || "카드"} 할부`,
         baseAmount: monthly,
         totalMonths: months,
@@ -1378,7 +1397,7 @@ export function autoRecordPayments(data, items, held = []) {
       eKey,
     );
 
-    const expenseId = "e" + (Date.now() + registered.length);
+    const expenseId = newId("e");
     const expense = {
       id: expenseId,
       amount,

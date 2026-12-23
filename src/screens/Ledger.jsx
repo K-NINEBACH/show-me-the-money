@@ -4,7 +4,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { Pencil, Trash2, ArrowDownCircle, ArrowUpCircle, Search, ArrowDownLeft, ArrowUpRight, Scale } from "lucide-react";
 import { useTheme, F, paperCard, inputSty, primaryBtn } from "../lib/theme";
-import { fmtWon, createdTime, dateStrFor, monthKeyOffset, todayISO, netAmount, potIds, isPotBalance, isPotExpense, isPotFixed } from "../lib/data";
+import { fmtWon, createdTime, dateStrFor, monthKeyOffset, todayISO, netAmount, potIds, isPotBalance, isPotExpense, isPotFixed, findBankDeposit, detachDeposit } from "../lib/data";
 import { MoneyInput, QuickAmountButtons, CatBadge } from "../components/common";
 import { settleReceivable } from "./Home";
 
@@ -414,7 +414,7 @@ export function LedgerView({ ctx }) {
     let next = { ...data, expenses: data.expenses.filter((e) => e.id !== id) };
     if (!exp.isReceivable) {
       if (exp.reimbursementBalanceId) {
-        next.balanceEntries = (next.balanceEntries || data.balanceEntries || []).filter((b) => b.id !== exp.reimbursementBalanceId);
+        next.balanceEntries = detachDeposit(next.balanceEntries || data.balanceEntries, exp.reimbursementBalanceId);
       }
       if ((exp.paymentMethod || "cash") === "card") {
         const cid = exp.cardId || data.cards[0]?.id;
@@ -479,23 +479,31 @@ export function LedgerView({ ctx }) {
     const n = Number(reimburseInput);
     if (!n || n <= 0) return showToast("받은 금액을 입력해주세요");
     const aid = data.accounts?.[0]?.id;
-    const entryId = "b" + Date.now();
     const catName = data.categories.find((c) => c.id === exp.categoryId)?.name || "지출";
-    const entry = { id: entryId, type: "in", amount: n, date: todayISO(), memo: `${exp.memo || catName} 대리결제 정산`, accountId: aid };
+    const memo = `${exp.memo || catName} 대리결제 정산`;
+    // 은행 알림으로 이미 들어온 같은 금액의 입금이 있으면 거기에 잇는다(data.js findBankDeposit) — 먼저 받고 나중에 긁는 일도 있어 결제 일주일 전부터
+    const from = new Date(`${exp.date}T12:00:00`);
+    from.setDate(from.getDate() - 7);
+    const since = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(from.getDate()).padStart(2, "0")}`;
+    const bank = findBankDeposit(data, n, since);
+    const entryId = bank ? bank.id : "b" + Date.now();
     persist({
       ...data,
-      balanceEntries: [...(data.balanceEntries || []), entry],
+      balanceEntries: bank
+        ? data.balanceEntries.map((b) => (b.id === bank.id ? { ...b, memoBefore: b.memo, memo } : b))
+        : [...(data.balanceEntries || []), { id: entryId, type: "in", amount: n, date: todayISO(), memo, accountId: aid }],
       expenses: data.expenses.map((x) => (x.id === exp.id ? { ...x, reimbursedAmount: n, reimbursedAt: todayISO(), reimbursementBalanceId: entryId } : x)),
     });
     setReimburseInput("");
     setReimburseOpen(false);
-    showToast(`${fmtWon(n)} 받은 걸로 기록했어요`);
+    showToast(bank ? `은행 알림으로 이미 들어온 ${fmtWon(n)} 입금에 이었어요` : `${fmtWon(n)} 받은 걸로 기록했어요`);
   };
   const cancelReimburse = (exp) => {
-    if (!window.confirm("정산 기록을 취소할까요? 통장에 들어온 입금 기록도 같이 삭제돼요.")) return;
+    const byBank = (data.balanceEntries || []).find((b) => b.id === exp.reimbursementBalanceId)?.auto;
+    if (!window.confirm(byBank ? "정산 기록을 취소할까요? 은행 알림으로 들어온 입금은 그대로 두고 연결만 풀어요." : "정산 기록을 취소할까요? 통장에 들어온 입금 기록도 같이 삭제돼요.")) return;
     persist({
       ...data,
-      balanceEntries: (data.balanceEntries || []).filter((b) => b.id !== exp.reimbursementBalanceId),
+      balanceEntries: detachDeposit(data.balanceEntries, exp.reimbursementBalanceId),
       expenses: data.expenses.map((x) => (x.id === exp.id ? { ...x, reimbursedAmount: null, reimbursedAt: null, reimbursementBalanceId: null } : x)),
     });
     showToast("정산 기록을 취소했어요");

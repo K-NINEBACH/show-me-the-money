@@ -59,7 +59,7 @@ object SmsInbox {
             )?.use { c ->
                 while (c.moveToNext()) {
                     val date = c.getLong(0)
-                    offer(ctx, c.getString(1).orEmpty())
+                    offer(ctx, c.getString(1).orEmpty(), date)
                     if (date > smsLast) smsLast = date
                 }
             }
@@ -75,7 +75,7 @@ object SmsInbox {
                 while (c.moveToNext()) {
                     val id = c.getLong(0)
                     val date = c.getLong(1)
-                    offer(ctx, mmsText(ctx, id))
+                    offer(ctx, mmsText(ctx, id), date * 1000)
                     if (date > mmsLast) mmsLast = date
                 }
             }
@@ -103,13 +103,13 @@ object SmsInbox {
         return out.toString().trim()
     }
 
-    /** 알림에서 건진 것과 똑같이 — 금액이 든 문자는 기록을 남기고, 결제면 큐에 넣는다 */
-    private fun offer(ctx: Context, body: String) {
+    /** 알림에서 건진 것과 똑같이 — 금액이 든 문자는 기록을 남기고, 결제면 큐에 넣는다. at은 **문자가 온 시각**(1.18, 예전엔 읽은 시각이었다) */
+    private fun offer(ctx: Context, body: String, at: Long) {
         val text = body.trim()
         if (text.isEmpty()) return
         val ok = PaymentListener.looksLikePayment(PKG, text)
-        if (PaymentListener.hasMoney(text)) PaymentQueue.log(ctx, PKG, text, ok)
-        if (ok) PaymentQueue.push(ctx, PKG, text)
+        if (PaymentListener.hasMoney(text)) PaymentQueue.log(ctx, PKG, text, ok, at)
+        if (ok) PaymentQueue.push(ctx, PKG, text, at)
     }
 
     private fun monthStart(): Long = Calendar.getInstance().apply {

@@ -28,7 +28,7 @@ object PaymentQueue {
     private const val LAST = "last_any"
 
     @Synchronized
-    fun push(ctx: Context, pkg: String, text: String) {
+    fun push(ctx: Context, pkg: String, text: String, at: Long = System.currentTimeMillis()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
 
@@ -46,7 +46,7 @@ object PaymentQueue {
             JSONObject()
                 .put("text", trimmed)
                 .put("pkg", pkg)
-                .put("at", System.currentTimeMillis())
+                .put("at", at)
         )
 
         val out = JSONArray()
@@ -78,11 +78,11 @@ object PaymentQueue {
     }
 
     @Synchronized
-    fun log(ctx: Context, pkg: String, text: String, accepted: Boolean) {
+    fun log(ctx: Context, pkg: String, text: String, accepted: Boolean, at: Long = System.currentTimeMillis()) {
         val arr = try { JSONArray(prefs(ctx).getString(LOG, "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
         val t = text.trim()
         if (arr.length() > 0 && arr.getJSONObject(arr.length() - 1).optString("text") == t) return
-        arr.put(JSONObject().put("pkg", pkg).put("text", t.take(200)).put("at", System.currentTimeMillis()).put("accepted", accepted))
+        arr.put(JSONObject().put("pkg", pkg).put("text", t.take(200)).put("at", at).put("accepted", accepted))
         val out = JSONArray()
         for (i in maxOf(0, arr.length() - 30) until arr.length()) out.put(arr.get(i))
         prefs(ctx).edit().putString(LOG, out.toString()).apply()

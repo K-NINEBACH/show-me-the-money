@@ -574,6 +574,56 @@ export function fixedInfo(f, curKey) {
   return { active: true, label: `${cur}/${f.totalMonths}개월`, amount: amt, installment: cur, isLast: cur === f.totalMonths };
 }
 
+/*
+  **말일까지 날마다의 하루 몫**(2026-12-23, 껍데기 1.18). 위젯과 아침 8시 알림은 앱을 **연 때의** 요약을 쓴다. 그래서 다음 날 아침 알림이
+  어제 기준 하루 몫(어제 쓴 돈을 되돌려 놓고 어제부터 센 날수로 나눈 값)을 "오늘은 N원까지"라고 알렸다. 숫자는 웹이 낸다는 원칙대로,
+  앞으로 올 날의 몫을 여기서 미리 내서 넘기고 껍데기는 그날 것을 고르기만 한다. 달이 바뀌면 다시 세야 하므로 이번 달 말일까지만.
+*/
+export function aheadQuota(canSpend, curKey, today, days) {
+  const out = {};
+  for (let d = today + 1; d <= days; d++) {
+    const left = days - d + 1;
+    out[dateStrFor(curKey, d)] = { per: Math.floor(Math.max(0, canSpend) / left), left };
+  }
+  return out;
+}
+
+/*
+  **그 달에 아직 처리 안 된 고정지출**(월 마무리 화면). '안 냄'으로 건너뛴 달(skipMonths)은 사람이 정한 것이라 세지 않는다 —
+  2026-12-23까지 그것까지 "출금처리 안 된 고정지출 N건"으로 세었다. 카드 할부는 처리 단추가 없다(카드값에 저절로 들어간다).
+*/
+export function unhandledFixed(fixedExpenses, key) {
+  return (fixedExpenses || []).filter((f) => {
+    const cardInstallment = (f.paymentMethod || "cash") === "card" && f.totalMonths > 0;
+    return fixedInfo(f, key).active && !cardInstallment && !(f.paidMonths && f.paidMonths[key]) && !(f.skipMonths && f.skipMonths[key]);
+  });
+}
+
+/*
+  **은행 알림으로 이미 들어온 입금 찾기**(2026-12-23). 대신 내준 돈을 돌려받고 '받은 금액 확인'을 누르면 앱이 입금을 하나 적는다. 그런데
+  그 입금은 대개 은행 알림으로 **먼저 들어와 있다** — 하나 더 만들어서 통장이 두 번 늘었다(다음 은행 알림이 올 때까지 '더 써도 되는 돈'이
+  그만큼 부풀었다). 출금처리·현금 지출은 예전부터 이렇게 잇는데 정산만 빠져 있었다.
+  같은 금액 · 자동으로 들어온 입금 · 아직 아무 데도 안 이어진 것 중 가장 최근 것. since보다 앞선 것은 남의 입금일 수 있어 안 본다.
+*/
+export function findBankDeposit(d, amount, since) {
+  const used = new Set();
+  (d.expenses || []).forEach((e) => [e.reimbursementBalanceId, e.settlementBalanceId, e.linkedBalanceId].forEach((id) => id && used.add(id)));
+  (d.fixedIncomes || []).forEach((i) => Object.values(i.receivedMonths || {}).forEach((id) => used.add(id)));
+  return (d.balanceEntries || [])
+    .filter((b) => b.type === "in" && b.auto && !b.isAdjustment && !b.transferId && !used.has(b.id)
+      && Number(b.amount) === Number(amount) && (!since || b.date >= since))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] || null;
+}
+/* 이어 둔 입금을 뗀다 — 앱이 만든 것은 지우고, 은행 알림으로 들어온 것은 적요만 되돌리고 남긴다(은행이 알려 준 돈은 없던 일이 안 된다) */
+export function detachDeposit(entries, id) {
+  return (entries || []).flatMap((b) => {
+    if (b.id !== id) return [b];
+    if (!b.auto) return [];
+    const { memoBefore, ...rest } = b;
+    return [{ ...rest, memo: memoBefore ?? b.memo }];
+  });
+}
+
 export const FIXED_SORTS = [
   { key: "amountDesc", label: "금액 높은순" },
   { key: "amountAsc", label: "금액 낮은순" },

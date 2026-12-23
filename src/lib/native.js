@@ -188,6 +188,36 @@ export function readBackup(name) {
   }
 }
 
+/* ── 앱(껍데기) 스스로 업데이트 ─────────────────────────────────────────── */
+
+/**
+ * 1.18부터: { version, latest, latestCode, code, ready, ask, busy, checkedAt, err }. 옛 껍데기면 null.
+ *   ready 받아 둠 · ask 사람이 한 번 눌러야 깔림(false면 앱을 벗어날 때 저절로) · busy 지금 확인·받는 중
+ */
+export function updateState() {
+  const b = bridge();
+  if (!b?.updateState) return null;
+  try { return JSON.parse(b.updateState() || "null"); } catch { return null; }
+}
+/** '지금 업데이트' — 보고, 받고, 바로 깐다(까는 순간 앱이 잠깐 닫힌다) */
+export function updateNow() {
+  const b = bridge();
+  if (!b?.updateNow) return false;
+  try { b.updateNow(); return true; } catch { return false; }
+}
+/**
+ * **1.17까지의 껍데기에서 '업데이트할까요?' 창을 띄우는 길**(2026-12-23).
+ *
+ * 옛 껍데기는 새 버전을 받아 놓고도 못 깐다 — 앱을 벗어날 때 설치를 걸고는, 안드로이드가 사람 확인을 요구하면 '지금 안 보인다'며
+ * 버린다(껍데기 Updater.kt 설명). 앱이 잠깐 가려졌다가 바로 돌아오면 그 창이 뜬다. 배터리 최적화에서 이미 뺀 폰은 배터리 설정 창이
+ * 열리자마자 스스로 닫히므로, 그걸 부르면 딱 그렇게 된다(안드로이드 15에서 확인). 아직 안 뺀 폰은 진짜 창이 떠서 안 된다 → false.
+ */
+export function nudgeOldUpdate() {
+  if (updateState() || diagnostics()?.batteryOptimized !== false) return false;
+  openBatterySettings();
+  return true;
+}
+
 /* ── 위젯 대중교통 단추(껍데기 1.16) ── 누른 시각 목록(ms). 옛 껍데기면 빈 목록 */
 export function transitTaps() {
   const b = bridge();

@@ -29,8 +29,11 @@ object TransitTaps {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
     }
 
+    // 누름(화면 쪽)과 지우기(웹 쪽)가 겹치면 하나가 다른 하나를 덮어쓴다 — 한 번에 하나씩(1.18)
+    @Synchronized
     fun add(ctx: Context) = save(ctx, list(ctx) + System.currentTimeMillis())
 
+    @Synchronized
     fun ack(ctx: Context, upto: Long) = save(ctx, list(ctx).filter { it > upto })
 
     private fun monthKey(ms: Long): String {

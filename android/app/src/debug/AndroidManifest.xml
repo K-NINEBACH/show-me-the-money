@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 시험판에만 있는 것(폰에는 깔지 않는다): 이 PC의 시험 서버(http)를 띄우고, 위젯을 홈 화면 없이 그려 본다 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic">
+        <activity android:name=".WidgetPreviewActivity" android:exported="true" />
+    </application>
+</manifest>

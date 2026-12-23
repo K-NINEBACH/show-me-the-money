@@ -1,8 +1,10 @@
 package kr.gct.passbook
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.service.notification.NotificationListenerService
 
 /*
   아침 알림을 띄우는 자리와, 폰을 켰을 때 알람을 다시 거는 자리.
@@ -13,6 +15,7 @@ import android.content.Intent
 class Daily : BroadcastReceiver() {
     companion object {
         const val ACTION = "kr.gct.passbook.DAILY"
+        const val MIDNIGHT = "kr.gct.passbook.MIDNIGHT"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -21,7 +24,14 @@ class Daily : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 Summary.scheduleDaily(ctx)
                 SummaryWidget.refresh(ctx)
+                Updater.schedule(ctx)
+                if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    Updater.afterUpdate(ctx)
+                    // 앱이 바뀌면 알림 읽기가 끊긴다. 보통은 안드로이드가 다시 잇지만, 앱을 안 열어도 확실히 이어지게(1.18)
+                    try { NotificationListenerService.requestRebind(ComponentName(ctx, PaymentListener::class.java)) } catch (e: Exception) { }
+                }
             }
+            MIDNIGHT -> SummaryWidget.refresh(ctx)
             else -> {
                 Summary.daily(ctx)
                 SummaryWidget.refresh(ctx)

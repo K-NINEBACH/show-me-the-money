@@ -1,6 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "1.17",
-  "url": "https://github.com/K-NINEBACH/show-me-the-money/releases/download/apk-1.17/passbook-1.17.apk",
-  "sha256": "6ee8e97fc71122e8bba0ec3815e956a79ad49ff8e8ba325eb696a43102e889e6"
+  "versionCode": 19,
+  "versionName": "1.18",
+  "notes": "업데이트가 저절로 돼요 · 아침 알림과 위젯이 오늘 기준으로 맞아요",
+  "url": "https://github.com/K-NINEBACH/show-me-the-money/releases/download/apk-1.18/passbook-1.18.apk",
+  "sha256": "8a5bdcb30466393ccd9b6564df85bd20aa84ded43af6df696be1672fe47562ee"
 }

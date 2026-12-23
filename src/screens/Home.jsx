@@ -3,8 +3,9 @@
 import { useState, useEffect, useRef } from "react";
 import { HandCoins, Wallet, ArrowDownCircle, ArrowUpCircle, Repeat, ClipboardPaste, ChevronRight, Check, Landmark, ShieldCheck, Sprout, AlertCircle, Plus, Minus, Equal } from "lucide-react";
 import { useTheme, F, inputSty, primaryBtn, tone, card } from "../lib/theme";
-import { fmtWon, monthLabel, todayISO, parsePaymentText, sortFixedList, fixedInfo, nextDayOfMonth, monthKeyOffset, netAmount } from "../lib/data";
+import { fmtWon, monthLabel, todayISO, parsePaymentText, sortFixedList, fixedInfo, nextDayOfMonth, monthKeyOffset, netAmount, dateStrFor, daysInMonthKey } from "../lib/data";
 import { MoneyInput, QuickAmountButtons } from "../components/common";
+import { UpdateBanner } from "../components/update";
 import { syncMoment } from "../lib/auto-record";
 import { applyTransitTap, transitCardId } from "../lib/transit";
 import { inNativeApp, diagnostics } from "../lib/native";
@@ -101,6 +102,7 @@ export function HomeView({ ctx }) {
 
   return (
     <div>
+      <UpdateBanner showToast={ctx.showToast} />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
         <h1 style={{ margin: 0, color: T.muted, fontFamily: F.display, fontSize: 14, fontWeight: 600 }}>
           {monthLabel(curKey)} · {dayIntoCycle}일차
@@ -960,7 +962,8 @@ function payCard(ctx, card) {
         ...(card.prevPortion > 0 ? { [monthKeyOffset(curKey, -1)]: Number(c.installPaid?.[monthKeyOffset(curKey, -1)] || 0) + card.prevPortion } : {}),
       } } : {}) }
     : c));
-  const aid = data.accounts?.[0]?.id;
+  // 설정에서 고른(또는 알림으로 배운) 결제 통장에서 뺀다(2026-12-23) — 예전엔 늘 첫 통장이라 롯데카드도 국민은행에서 빠졌다
+  const aid = ctx.payAccountOf?.(card) || data.accounts?.[0]?.id;
 
   /*
     은행 알림이 먼저 들어와 이미 출금이 적혀 있으면 또 만들지 않는다.
@@ -1216,10 +1219,11 @@ function TransitQuickAdd({ ctx }) {
     if (!n || n <= 0) return showToast("금액을 입력해주세요");
     if (!cardId) return showToast("카드를 선택해주세요");
     let next = { ...data };
+    const monthEnd = dateStrFor(curKey, daysInMonthKey(curKey));   // 대중교통은 말일 한 줄(2026-12-23 — 여기만 오늘 날짜로 옮겨 적고 있었다)
     if (existing) {
       const oldAmount = Number(existing.amount);
       const oldCardId = existing.cardId;
-      next.expenses = data.expenses.map((e) => (e.id === existing.id ? { ...e, amount: n, cardId, date: todayISO() } : e));
+      next.expenses = data.expenses.map((e) => (e.id === existing.id ? { ...e, amount: n, cardId, date: monthEnd } : e));
       if (oldCardId === cardId) {
         const delta = n - oldAmount;
         next.cards = data.cards.map((c) => (c.id === cardId ? { ...c, bill: Math.max(0, Number(c.bill || 0) + delta) } : c));
@@ -1232,7 +1236,7 @@ function TransitQuickAdd({ ctx }) {
       }
       showToast(`이번 달 대중교통 누적을 ${fmtWon(n)}으로 갱신했어요`);
     } else {
-      const expense = { id: "e" + Date.now(), amount: n, categoryId: transitCat?.id || null, date: todayISO(), memo: "대중교통", isReceivable: false, settled: false, repaidAmount: null, paymentMethod: "card", cardId, linkedBalanceId: null, linkedTransitMonth: curKey };
+      const expense = { id: "e" + Date.now(), amount: n, categoryId: transitCat?.id || null, date: monthEnd, memo: "대중교통", isReceivable: false, settled: false, repaidAmount: null, paymentMethod: "card", cardId, linkedBalanceId: null, linkedTransitMonth: curKey };
       next.expenses = [...data.expenses, expense];
       next.cards = data.cards.map((c) => (c.id === cardId ? { ...c, bill: Number(c.bill || 0) + n } : c));
       showToast(`대중교통비 ${fmtWon(n)}을 카드값에 반영했어요`);

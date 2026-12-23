@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useTheme, THEMES, THEME_ORDER, F, inputSty, primaryBtn } from "../lib/theme";
-import { monthKey, monthLabel, fixedInfo, fmtWon, netAmount, usedColors, nextFreeColor } from "../lib/data";
+import { monthKey, monthLabel, unhandledFixed, fmtWon, netAmount, usedColors, nextFreeColor } from "../lib/data";
 import { MoneyInput, QuickAmountButtons, OnboardStep, CategoryColorPicker } from "../components/common";
 
 export function Onboarding({ data, persist }) {
@@ -233,11 +233,7 @@ export function MonthWrapUp({ data, persist, wrapKey }) {
   const catTotals = {};
   monthExpenses.forEach((e) => { catTotals[e.categoryId] = (catTotals[e.categoryId] || 0) + netAmount(e); });
   const topCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  const unpaidCount = data.fixedExpenses.filter((f) => {
-    const info = fixedInfo(f, wrapKey);
-    const isRealInstallment = (f.paymentMethod || "cash") === "card" && f.totalMonths > 0;
-    return info.active && !isRealInstallment && !(f.paidMonths && f.paidMonths[wrapKey]);
-  }).length;
+  const unpaidCount = unhandledFixed(data.fixedExpenses, wrapKey).length;
   const unsettledCount = data.expenses.filter((e) => e.isReceivable && !e.settled).length;
 
   const dismiss = () => persist({ ...data, lastSeenMonth: monthKey(new Date()) });

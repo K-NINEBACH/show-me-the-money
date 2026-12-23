@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -38,6 +39,8 @@ object Summary {
 
     const val CH_DAILY = "daily"
     const val CH_WARN = "warn"
+    const val CH_UPDATE = "update"             // 사람이 눌러야 깔리는 새 버전
+    const val CH_DONE = "update_done"          // 업데이트가 끝났다(소리 없음)
     private const val ID_DAILY = 4001
     private const val ID_WARN = 4002
 
@@ -56,6 +59,60 @@ object Summary {
         val s = p.getString(KEY, null) ?: return null
         return try { JSONObject(s) } catch (e: Exception) { null }
     }
+
+    /*
+      **저장된 날이 지났으면 오늘 것으로 바꿔 읽는다**(1.18, 2026-12-23).
+
+      요약은 앱을 연 때의 것이다. 그래서 다음 날 아침 위젯이 어제 쓴 돈을 "오늘 64,000원"이라고 적었고, 아침 8시 알림은
+      어제 기준 하루 몫(어제 쓴 돈을 되돌려 놓고 어제부터 센 날수로 나눈 값)을 "오늘은 N원까지"라고 알렸다 — 라벨과 계산이 어긋난 것이다.
+
+      숫자는 여전히 여기서 만들지 않는다. 웹이 말일까지 날마다의 하루 몫을 미리 넘기고(ahead: 날짜 → per·left), 여기선 오늘 것을 고르기만 한다.
+      앱을 아직 안 열었으면 오늘 쓴 돈은 0이다(앱을 열어도 그렇다). 달이 바뀌었으면 고를 값이 없다 — 새 달 숫자는 웹이 다시 세야 하므로
+      rolled로 표시하고 "앱을 한 번 열어 주세요"라고 한다.
+    */
+    fun current(ctx: Context): JSONObject? {
+        val s = read(ctx) ?: return null
+        val saved = s.optString("dateKey", "")
+        val today = ymd(0)
+        if (saved.length != 10 || saved >= today) return s
+        val c = try { JSONObject(s.toString()) } catch (e: Exception) { return s }
+        c.put("today", 0L)
+        c.put("week", weekFrom(s.optJSONArray("week"), saved))
+        if (saved.substring(0, 7) != today.substring(0, 7)) {
+            c.put("rolled", true)
+            return c
+        }
+        s.optJSONObject("ahead")?.optJSONObject(today)?.let {
+            c.put("perDay", it.optLong("per", 0L))
+            c.put("daysLeft", it.optInt("left", 1))
+        }
+        return c
+    }
+
+    /* 최근 7일 막대를 오늘에 맞춰 민다 — 앱을 안 연 날은 0 */
+    private fun weekFrom(week: JSONArray?, saved: String): JSONArray? {
+        if (week == null || week.length() != 7) return week
+        val by = HashMap<String, Long>()
+        val c = Calendar.getInstance().apply {
+            set(saved.substring(0, 4).toInt(), saved.substring(5, 7).toInt() - 1, saved.substring(8, 10).toInt(), 12, 0, 0)
+            add(Calendar.DAY_OF_YEAR, -6)
+        }
+        for (i in 0 until 7) {
+            by[ymdOf(c)] = week.optJSONObject(i)?.optLong("v", 0L) ?: 0L
+            c.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val out = JSONArray()
+        for (i in -6..0) {
+            val d = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, i) }
+            out.put(JSONObject().put("d", if (i == 0) "오늘" else "일월화수목금토"[d.get(Calendar.DAY_OF_WEEK) - 1].toString()).put("v", by[ymdOf(d)] ?: 0L))
+        }
+        return out
+    }
+
+    /** 달이 바뀌고 아직 앱을 안 열었나 */
+    fun rolled(s: JSONObject?): Boolean = s?.optBoolean("rolled", false) == true
+    /** 요약이 저장된 달 — "12월" */
+    fun savedMonth(s: JSONObject): String = s.optString("monthKey", "").let { if (it.length >= 7) "${it.substring(5, 7).toInt()}월" else "지난달" }
 
     fun savedAt(ctx: Context): Long =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getLong(AT, 0L)
@@ -100,10 +157,11 @@ object Summary {
     */
     fun spentFocus(s: JSONObject?): Boolean = s?.optString("focus", "") == "spent"
 
-    private fun ymd(offsetDays: Int): String {
-        val c = Calendar.getInstance(); c.add(Calendar.DAY_OF_YEAR, offsetDays)
-        return String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
-    }
+    private fun ymdOf(c: Calendar): String =
+        String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+
+    private fun ymd(offsetDays: Int): String =
+        ymdOf(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, offsetDays) })
 
     /** 요약이 이번 달 것이면 "이번 달 쓴 돈", 지난달에 저장된 채면 "11월 쓴 돈" */
     fun spentTitle(s: JSONObject): String {
@@ -144,7 +202,7 @@ object Summary {
 
     /** 위젯·알림에 쓸 한 줄. 낡았으면 며칠 전 기준인지 붙인다 */
     fun line(ctx: Context): Pair<String, String>? {
-        val s = read(ctx) ?: return null
+        val s = current(ctx) ?: return null
         if (spentFocus(s)) return spentLine(ctx)
         if (!s.optBoolean("hasPay", false)) return "월급을 적어 주세요" to "설정에서 월급(실수령)을 넣으면 오늘 쓸 수 있는 돈이 나와요"
         val can = s.optLong("canSpend", 0L)
@@ -153,6 +211,7 @@ object Summary {
         val old = days(savedAt(ctx))
         val stale = if (old >= 1) " · ${old}일 전 기준" else ""
         val due = dueLine(ctx)?.let { " · $it" } ?: ""
+        if (rolled(s)) return "새 달이 시작됐어요" to "앱을 한 번 열면 이번 달 쓸 수 있는 돈이 나와요$due"
         return if (can < 0) {
             "${s.optInt("month")}월 월급으로 ${won(-can)} 모자라요" to "카드값·고정지출이 월급을 넘었어요$stale$due"
         } else {
@@ -212,6 +271,12 @@ object Summary {
             nm.createNotificationChannel(
                 NotificationChannel(CH_WARN, "월급 초과 경고", NotificationManager.IMPORTANCE_HIGH)
             )
+            nm.createNotificationChannel(
+                NotificationChannel(CH_UPDATE, "앱 새 버전", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CH_DONE, "앱 업데이트 끝", NotificationManager.IMPORTANCE_LOW)
+            )
         }
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -246,5 +311,17 @@ object Summary {
         try {
             am.setInexactRepeating(AlarmManager.RTC, at.timeInMillis, AlarmManager.INTERVAL_DAY, pi)
         } catch (e: Exception) { /* 못 걸어도 앱은 돈다 — 위젯은 그대로 보인다 */ }
+
+        // 자정이 지나면 위젯을 한 번 다시 그린다(1.18) — 안 그러면 다음에 앱을 열 때까지 어제 쓴 돈이 '오늘'로 남는다
+        val mid = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 20); set(Calendar.MILLISECOND, 0)
+        }
+        try {
+            am.setInexactRepeating(AlarmManager.RTC, mid.timeInMillis, AlarmManager.INTERVAL_DAY, PendingIntent.getBroadcast(
+                ctx, 2, Intent(ctx, Daily::class.java).setAction(Daily.MIDNIGHT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ))
+        } catch (e: Exception) { /* 아침 8시에 한 번 더 그린다 */ }
     }
 }

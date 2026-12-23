@@ -12,13 +12,22 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import org.json.JSONObject
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 /*
   웹앱을 그대로 감싸는 껍데기.
@@ -38,20 +47,35 @@ import androidx.activity.OnBackPressedCallback
 class MainActivity : ComponentActivity() {
 
     private lateinit var web: WebView
+    private lateinit var root: FrameLayout
 
     companion object {
         private const val REQ_SMS = 71
         private const val REQ_NOTIFY = 72
-        /* 지금 화면에 떠 있나 — 업데이트의 '업데이트할까요?' 창은 이때만 띄운다 */
+        /* 지금 화면에 떠 있나 — '업데이트할까요?' 창은 이때만 띄우고, 묻지 않는 설치는 안 떠 있을 때만 한다 */
         @Volatile var visible = false
+        /* 화면 그리는 쪽이 죽어 새로 만든 마지막 시각 — 켜자마자 또 죽으면 끝없이 되풀이하지 않게 */
+        private var remadeAt = 0L
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        /*
+          **여백을 직접 둔다**(1.18). 안드로이드 15부터 앱 화면이 상태 줄·내비게이션 줄 밑까지 깔린다. 그대로 두면 맨 위 글자가 시계에,
+          아래 탭이 내비게이션 줄에 겹친다. 그 자리와 키보드 높이만큼 비우고 앱 바탕색(테마의 windowBackground)을 칠해 예전 모습 그대로 둔다.
+        */
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        root = FrameLayout(this).apply { setBackgroundColor(0xFF161B2E.toInt()) }
         web = WebView(this)
-        setContentView(web)
+        root.addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -61,7 +85,30 @@ class MainActivity : ComponentActivity() {
             mediaPlaybackRequiresUserGesture = false
         }
         web.webChromeClient = WebChromeClient()
-        web.webViewClient = WebViewClient()
+        // 시험판에서만 PC에서 화면 안을 들여다볼 수 있게(배포판은 debuggable이 아니다)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
+        web.webViewClient = object : WebViewClient() {
+            /* 앱 밖 주소(새 버전 파일 등)는 폰의 인터넷 앱으로 연다 — 예전엔 눌러도 아무 일이 없었다 */
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url
+                if (u.host == Uri.parse(getString(R.string.app_url)).host) return false
+                try { startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { /* 열 앱이 없다 */ }
+                return true
+            }
+
+            /*
+              화면을 그리는 쪽(WebView의 따로 도는 프로세스)이 죽으면 — 메모리가 모자랄 때 그런다 — 아무것도 안 하면 앱이 통째로
+              꺼지고, 같은 프로세스의 알림 읽기까지 같이 끊긴다. 화면만 새로 만든다.
+            */
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                root.removeView(view)
+                view.destroy()
+                val again = System.currentTimeMillis() - remadeAt < 10_000
+                remadeAt = System.currentTimeMillis()
+                if (again) finish() else recreate()
+                return true
+            }
+        }
 
         // 웹에서 window.PassbookNative 로 부를 수 있게 한다
         web.addJavascriptInterface(Bridge(), "PassbookNative")
@@ -84,6 +131,8 @@ class MainActivity : ComponentActivity() {
           거절해도 위젯은 그대로 보이므로 더 조르지 않는다.
         */
         Summary.scheduleDaily(this)
+        Updater.schedule(this)   // 앱을 안 열어도 한 시간에 한 번 새 버전을 본다(1.18)
+        Updater.afterUpdate(this, quiet = true)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
         ) {
@@ -102,17 +151,36 @@ class MainActivity : ComponentActivity() {
     */
     override fun onPause() {
         super.onPause()
-        visible = false
-        Updater.onBackground(this)   // 묻지 않고 깔 수 있는 업데이트는 벗어날 때(쓰는 중에 안 꺼지게)
         web.evaluateJavascript(
             "window.dispatchEvent(new Event('passbook-native-pause'))",
             null,
         )
     }
 
+    /*
+      보이는지는 onStart·onStop으로 센다(1.18). onPause는 위에 작은 창 하나만 떠도 불려서, '업데이트할까요?' 창이 뜬 것도
+      '벗어났다'가 됐다.
+    */
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        visible = false
+        Updater.onBackground(this)   // 묻지 않고 깔 수 있는 업데이트는 벗어난 뒤에(쓰는 중에 안 꺼지게)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // 뒤로 가기로 나가면 화면만 없어지고 웹은 메모리에 남았다. 벗어날 때 쓰는 백업이 끝나게 조금 뒤에 치운다
+        val w = web
+        Handler(Looper.getMainLooper()).postDelayed({ try { w.destroy() } catch (e: Exception) { } }, 5000)
+    }
+
     override fun onResume() {
         super.onResume()
-        visible = true
         Updater.onForeground(this)   // 껍데기 새 버전을 찾아 받아 둔다(1.9)
         /*
           **리스너가 끊겨 있으면 다시 잇는다**(2026-09-12).
@@ -208,6 +276,14 @@ class MainActivity : ComponentActivity() {
         fun summary(json: String) {
             Summary.save(applicationContext, json)
         }
+
+        /** 앱 새 버전 상태(1.18, 설정 맨 아래 '앱 버전') */
+        @JavascriptInterface
+        fun updateState(): String = Updater.state(applicationContext)
+
+        /** '지금 업데이트' — 보고, 받고, 바로 깐다. 까는 순간 앱이 잠깐 닫힌다 */
+        @JavascriptInterface
+        fun updateNow() = Updater.updateNow(applicationContext)
 
         /** 위젯·알림이 지금 어떤 상태인지(설정 화면 진단용) */
         @JavascriptInterface

@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "kr.gct.passbook"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "kr.gct.passbook"
@@ -15,9 +15,15 @@ android {
           다루면 권한이 아예 필요 없다. 쓸 폰이 정해져 있으니 낮출 이유가 없다.
         */
         minSdk = 29
-        targetSdk = 34
-        versionCode = 18
-        versionName = "1.17"
+        /*
+          36(안드로이드 16)을 겨냥한다(1.18). 묻지 않고 업데이트하려면 안드로이드가 요구하는 값 이상이어야 하고(안드로이드 17은 35),
+          그 값은 해마다 하나씩 오른다. 35부터는 화면이 상태 줄·내비게이션 줄 밑까지 깔리므로 여백은 MainActivity가 직접 둔다.
+        */
+        targetSdk = 36
+        versionCode = 19
+        versionName = "1.18"
+        // 스스로 업데이트를 시험할 때만: gradle assembleDebug -PtestCode=901 (tools/apk-release.mjs는 위 두 줄을 읽는다)
+        (project.findProperty("testCode") as String?)?.let { versionCode = it.toInt(); versionName = "test-$it" }
     }
 
     /*
@@ -42,6 +48,11 @@ android {
         }
         debug {
             signingConfig = signingConfigs.getByName("selfsigned")
+            /*
+              시험판 — 배포 주소 대신 이 PC의 시험 서버를 띄운다(adb reverse tcp:4173 tcp:4173). 위젯 미리보기 화면도 여기에만 있다
+              (src/debug). 폰에는 깔지 않는다.
+            */
+            resValue("string", "app_url", (project.findProperty("testUrl") as String?) ?: "http://localhost:4173/")
         }
     }
 
