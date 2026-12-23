@@ -137,7 +137,13 @@ export function AppVersion({ showToast }) {
           <UpdateAction up={up} showToast={showToast} />
         </div>
       )}
-      {!old && !behind && (
+      {!old && !behind && state?.ask && (
+        // 최신일 때의 ask는 '이 앱이 앱을 깔아도 됨' 허용이 꺼졌다는 뜻 — 그대로 두면 다음 버전에서 또 사람이 눌러야 한다(2026-12-24)
+        <div style={{ fontSize: 12.5, color: tone(T, "warn").text }}>
+          다음 업데이트가 저절로 깔리려면 한 번만 허용해 주세요 — 휴대폰 설정 → 애플리케이션 → 내돈챙겨줘 → '출처를 알 수 없는 앱 설치' 켜기
+        </div>
+      )}
+      {!old && !behind && !state?.ask && (
         <div style={{ fontSize: 12.5 }}>
           새 버전은 앱을 안 열어도 한 시간에 한 번 확인해서 저절로 깔아요{checked != null ? ` · ${checked < 1 ? "방금" : checked < 60 ? `${checked}분 전` : `${Math.round(checked / 60)}시간 전`} 확인` : ""}
         </div>
