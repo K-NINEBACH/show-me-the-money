@@ -128,6 +128,7 @@ export function pushSummary(s) {
   if (!b?.summary) return false;
   try {
     b.summary(JSON.stringify(s));
+    lastSummary = s;
     return true;
   } catch {
     return false;
@@ -206,16 +207,24 @@ export function updateNow() {
   try { b.updateNow(); return true; } catch { return false; }
 }
 /**
- * **1.17까지의 껍데기에서 '업데이트할까요?' 창을 띄우는 길**(2026-12-23).
+ * **1.17까지의 껍데기에서 '업데이트할까요?' 창을 띄우는 길**(2026-12-24).
  *
  * 옛 껍데기는 새 버전을 받아 놓고도 못 깐다 — 앱을 벗어날 때 설치를 걸고는, 안드로이드가 사람 확인을 요구하면 '지금 안 보인다'며
- * 버린다(껍데기 Updater.kt 설명). 앱이 잠깐 가려졌다가 바로 돌아오면 그 창이 뜬다. 배터리 최적화에서 이미 뺀 폰은 배터리 설정 창이
- * 열리자마자 스스로 닫히므로, 그걸 부르면 딱 그렇게 된다(안드로이드 15에서 확인). 아직 안 뺀 폰은 진짜 창이 떠서 안 된다 → false.
+ * 버린다(껍데기 Updater.kt 설명). 그런데 **앱이 켜진 채로 앱이 한 번 더 불리면** 벗어남과 돌아옴이 한 번에 일어나서 그 창이 뜬다.
+ * 우리 앱 알림을 누르는 것이 바로 그것이다. 옛 껍데기가 웹의 부탁으로 띄울 수 있는 알림은 '월급 초과 경고' 하나뿐이라, 그 알림을 한 번
+ * 띄우고(숫자 0월·118원은 표시용) 곧바로 진짜 요약으로 되돌린다. 화면이 "위에 뜬 알림을 누르세요"라고 안내한다.
+ * 배포된 1.17로 끝까지 확인했다(안드로이드 15). 알림을 꺼 둔 폰이면 못 띄운다 → false.
  */
+let lastSummary = null;
 export function nudgeOldUpdate() {
-  if (updateState() || diagnostics()?.batteryOptimized !== false) return false;
-  openBatterySettings();
-  return true;
+  const b = bridge();
+  if (!b?.summary || updateState() || !lastSummary || widgetState()?.notify === false) return false;
+  try {
+    b.summary(JSON.stringify({ ...lastSummary, hasPay: true, canSpend: 1 }));      // 경고 기억을 비운다 — 이미 모자란 폰이면 새 경고가 안 뜬다
+    b.summary(JSON.stringify({ ...lastSummary, hasPay: true, canSpend: -118, month: 0 }));
+    b.summary(JSON.stringify(lastSummary));
+    return true;
+  } catch { return false; }
 }
 
 /* ── 위젯 대중교통 단추(껍데기 1.16) ── 누른 시각 목록(ms). 옛 껍데기면 빈 목록 */
